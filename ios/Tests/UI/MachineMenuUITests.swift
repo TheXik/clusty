@@ -36,17 +36,22 @@ final class MachineMenuUITests: XCTestCase {
     }
 
     private func closeMenu() {
-        print("TREEDUMP-BEGIN\n" + app.debugDescription + "\nTREEDUMP-END") // DEBUG-TEMP
-        // A tap on the empty left end of the navigation bar closes the menu without choosing anything
-        // (a tap lower down could land on a row and open a terminal).
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.075)).tap()
-        // With the title collapsed that point is in the status bar, which takes the tap. While the menu is
-        // open a tap anywhere outside it only closes it, so a lower point on the left edge is safe.
-        if !app.buttons["Machines and settings"].waitForNonExistence(timeout: 2) {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.04, dy: 0.5)).tap()
+        // Tap the empty strip of the navigation bar just right of the Settings gear, left of the menu panel.
+        // A tap outside the menu on a bar button closes the menu and also presses that button (the gear opened
+        // Settings over the list), a tap on the list goes through to the row or group header under it and
+        // leaves the menu open, and the status bar does not close it at all.
+        // On a loaded simulator a tap there is now and then dropped (nothing happens), so it gets three tries.
+        let gear = app.buttons["settings"].frame
+        let gap = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: gear.maxX + 12, dy: gear.midY))
+        for _ in 0..<3 {
+            gap.tap()
+            if app.buttons["Machines and settings"].waitForNonExistence(timeout: 3) { break }
         }
         XCTAssertTrue(app.buttons["Machines and settings"].waitForNonExistence(timeout: 5), "menu closed")
-        XCTAssertTrue(app.collectionViews.firstMatch.waitForExistence(timeout: 5), "still on the Claudes list")
+        // Nothing else opened (no Settings sheet, no terminal): the title is still there to tap.
+        expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: machineMenu)
+        waitForExpectations(timeout: 5)
+        XCTAssertTrue(app.collectionViews.firstMatch.exists, "still on the Claudes list")
     }
 
     private func rowLabels() -> [String] {

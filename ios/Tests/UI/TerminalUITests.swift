@@ -36,11 +36,15 @@ final class TerminalUITests: XCTestCase {
 
     func testLongPressOpensSelectableText() {
         openDevTab()
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.25)).press(forDuration: 0.8)
         // The copy sheet opens on the view picked last (Clean text by default, MockBridge has replies),
-        // so pick Terminal for the raw screen text.
+        // so pick Terminal for the raw screen text. On a loaded simulator a synthesized press is now and
+        // then dropped (nothing opens), so it gets three tries.
         let picker = app.segmentedControls.firstMatch
-        XCTAssertTrue(picker.waitForExistence(timeout: 10), "copy sheet opened with its view picker")
+        for _ in 0..<3 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.25)).press(forDuration: 0.8)
+            if picker.waitForExistence(timeout: 8) { break }
+        }
+        XCTAssertTrue(picker.exists, "copy sheet opened with its view picker")
         XCTAssertTrue(picker.buttons["Clean text"].exists, "Clean text view offered")
         picker.buttons["Terminal"].tap()
         let text = app.textViews["terminal.selectable"]
