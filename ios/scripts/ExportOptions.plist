@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>destination</key>
+	<string>upload</string>
+	<key>manageAppVersionAndBuildNumber</key>
+	<false/>
+	<key>method</key>
+	<string>app-store-connect</string>
+	<key>provisioningProfiles</key>
+	<dict>
+		<key>com.lukashellesch.pajama</key>
+		<string>Clusty AppStore com.lukashellesch.pajama 1795480544</string>
+		<key>com.lukashellesch.pajama.notifications</key>
+		<string>Clusty AppStore com.lukashellesch.pajama.notifications</string>
+		<key>com.lukashellesch.pajama.watchkitapp</key>
+		<string>Clusty AppStore com.lukashellesch.pajama.watchkitapp 1795480547</string>
+		<key>com.lukashellesch.pajama.watchkitapp.widgets</key>
+		<string>Clusty AppStore com.lukashellesch.pajama.watchkitapp.widgets 1795480548</string>
+		<key>com.lukashellesch.pajama.widgets</key>
+		<string>Clusty AppStore com.lukashellesch.pajama.widgets 1795480545</string>
+	</dict>
+	<key>signingCertificate</key>
+	<string>Apple Distribution</string>
+	<key>signingStyle</key>
+	<string>manual</string>
+	<key>teamID</key>
+	<string>Y2JC2VK9VP</string>
+	<key>testFlightInternalTestingOnly</key>
+	<false/>
+	<key>uploadSymbols</key>
+	<true/>
+</dict>
+</plist>

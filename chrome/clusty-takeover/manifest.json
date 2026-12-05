@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Clusty Takeover",
+  "version": "0.1.0",
+  "description": "Lets the paired Pajama phone take over one Chrome tab (sign-ins, CAPTCHAs) through the local bridge.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvxKmoYyQkFivPBgJfOb1JShLtJN4qouV1Vcw0J7owqT0JMLxv10xdltSwK7rZvyBNGZ9g6Rg/6W8mNqD1E0yaFjANEDHvI3yBfrXfoOaMgcPT3e66xRKCh7KmSsWl5ayvQtsvv7TkVP+XlZAep9oDs9BADGuJdDBxym5N8AQDCEzSsuFnStmPtUX9GBhhckpF2Nmp3YiazjgBjWZMiIEawsMp5CSrBITNRrHVDz7c5YIXw+co2m5J9wwCu4KNzSltYqK5vLBQddoPdaUQAtaCH/2LczsWOrcYQlElvLqh2raY11fY6BywOZovHip3/UGQuwKRL0I1qh6CFzdK4pD8wIDAQAB",
+  "permissions": ["debugger", "tabs", "nativeMessaging", "storage"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "minimum_chrome_version": "116"
+}

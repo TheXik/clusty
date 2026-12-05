@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en" data-type="software" data-radius="soft" data-buttons="pill" data-motion="on">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Clusty privacy policy (draft)</title>
+<meta name="description" content="Draft privacy policy for Clusty. Terminal content is encrypted end to end and never stored.">
+<meta name="page-type" content="software">
+<meta name="site-kind" content="software">
+<link rel="canonical" href="https://clusty.lukashellesch.com/privacy/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Clusty">
+<meta property="og:title" content="Clusty privacy policy (draft)">
+<meta property="og:description" content="Draft privacy policy for Clusty. Terminal content is encrypted end to end and never stored.">
+<meta property="og:url" content="https://clusty.lukashellesch.com/privacy/">
+<meta property="og:image" content="https://clusty.lukashellesch.com/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#070b14" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/css/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Clusty home"><img src="/assets/img/clusty-icon-96.webp" alt="" width="30" height="30">Clusty</a>
+    <ul class="nav__links">
+      <li><a href="/#features">Features</a></li>
+      <li><a href="/#pricing">Pricing</a></li>
+      <li><a href="/docs/">Docs</a></li>
+      <li><a href="/security/">Security</a></li>
+    </ul>
+    <div class="nav__end">
+      <a class="btn btn--sm" href="/install/">Install Clusty</a>
+      <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Open menu"><svg class="i-menu" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg><svg class="i-close" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="menu-cta"><a class="btn" href="/install/">Install Clusty</a></div>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="page-hero">
+  <div class="wrap">
+    <div>
+      <div class="draft-banner" role="note"><b>Draft, not yet reviewed.</b> This text has not been checked by a lawyer and is not in force. Words in square brackets are still to be filled in.</div>
+      <h1>Privacy policy</h1>
+      <p>What Clusty collects, why, and what you can ask us to do with it.</p>
+    </div>
+  </div>
+</section>
+<section class="page-section">
+  <div class="wrap">
+    <article class="prose">
+      <h2 id="who">Who is responsible</h2>
+      <p>The controller of your personal data is [Legal name], a sole trader (OSVČ) registered in the Czech Republic, IČO [IČO], with its address at [Address] ("we"). Contact: <a href="mailto:clusty@lukashellesch.com">clusty@lukashellesch.com</a>.</p>
+
+      <h2 id="short">The short version</h2>
+      <ul>
+        <li>Clusty is in a free public beta. There are no accounts and no payments, so we hold no names, card details or billing records.</li>
+        <li>Your terminal content is encrypted end to end. We cannot read it, so we do not store it.</li>
+        <li>If you connect over Tailscale direct mode or your own relay, nothing from the app or the bridge reaches us.</li>
+        <li>This website sets no cookies and loads no trackers or analytics.</li>
+      </ul>
+
+      <h2 id="data">What we process</h2>
+      <table>
+        <thead><tr><th>Data</th><th>When</th><th>Why</th><th>Legal basis</th></tr></thead>
+        <tbody>
+          <tr><td>Pairing records: random room ids, key verifiers and message counters</td><td>Hosted relay</td><td>To route sealed messages between your devices and enforce usage limits</td><td>Contract, Art. 6(1)(b) GDPR</td></tr>
+          <tr><td>Push notification tokens of your iPhone and Apple Watch</td><td>Hosted relay, when notifications are on</td><td>To deliver notifications</td><td>Contract, Art. 6(1)(b) GDPR</td></tr>
+          <tr><td>Connection metadata: IP addresses, times, message counts and sizes</td><td>Hosted relay</td><td>To run the relay, prevent abuse and fix faults</td><td>Legitimate interest, Art. 6(1)(f) GDPR</td></tr>
+          <tr><td>Emails you send us</td><td>Support</td><td>To answer you</td><td>Contract or legitimate interest</td></tr>
+        </tbody>
+      </table>
+      <p>We do not process the content of your terminals, your keystrokes, your voice or your approvals. Speech is turned into text on your device. The relay has its logs turned off: IP addresses pass through Cloudflare's network to deliver the traffic, and the relay does not store them.</p>
+
+      <h2 id="processors">Who else handles data</h2>
+      <ul>
+        <li>Cloudflare, which runs the hosted relay and serves this website.</li>
+        <li>Apple Push Notification service, which delivers notifications. Notifications carry only fixed words and a tab number.</li>
+        <li>Apple TestFlight, which distributes the iPhone beta under Apple's own terms and privacy policy.</li>
+        <li>GitHub, which hosts the source code and the downloads, including the Android APK, under GitHub's own privacy statement.</li>
+      </ul>
+
+      <h2 id="retention">How long we keep it</h2>
+      <p>Pairing records and push tokens: until you remove the device with <code>clusty devices rm</code> or <code>clusty kill</code>, or until the pairing sits idle for 30 days. Emails: [Retention period].</p>
+
+      <h2 id="rights">Your rights</h2>
+      <p>Under the GDPR you can ask for access to your data, correction, deletion, restriction, a copy in a portable format, and you can object to processing based on legitimate interest. Write to <a href="mailto:clusty@lukashellesch.com">clusty@lukashellesch.com</a>. You can also complain to the Czech data protection authority, the Úřad pro ochranu osobních údajů.</p>
+
+      <h2 id="changes">Changes</h2>
+      <p>We will post changes on this page with a new date. Last updated: [Date].</p>
+    </article>
+  </div>
+</section>
+
+</main>
+
+<footer class="closing closing--lite">
+  <div class="wrap">
+    <div>
+      <div class="foot">
+        <div><a class="brand" href="/"><img src="/assets/img/clusty-icon-96.webp" alt="" width="30" height="30">Clusty</a><p>A phone and watch remote for the terminals and AI agents on your computer. Public beta.</p></div>
+        <div><h3>Product</h3><ul><li><a href="/install/">Install</a></li><li><a href="/#pricing">Pricing</a></li><li><a href="/docs/">Docs</a></li><li><a href="https://github.com/TheXik/clusty" rel="noopener">GitHub</a></li></ul></div>
+        <div><h3>Guides</h3><ul><li><a href="/docs/#pairing">Pairing</a></li><li><a href="/docs/#self-host">Self-hosting the relay</a></li><li><a href="/install/#troubleshooting">Troubleshooting</a></li><li><a href="mailto:clusty@lukashellesch.com">Support</a></li></ul></div>
+        <div><h3>Trust</h3><ul><li><a href="/security/">Security</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/terms/">Terms</a></li></ul></div>
+      </div>
+      <div class="legal"><span>© <span data-year>2026</span> Clusty</span><span>Product names and logos are trademarks of their owners.</span></div>
+    </div>
+  </div>
+</footer>
+
+<script src="/assets/js/config.js"></script>
+<script src="/assets/js/site.js"></script>
+</body>
+</html>

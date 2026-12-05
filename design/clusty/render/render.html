@@ -1,0 +1,73 @@
+<!doctype html><html><body style="margin:0;background:transparent">
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const S = 1024;
+const canvas = document.createElement('canvas'); canvas.width = canvas.height = S;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true, premultipliedAlpha: false });
+renderer.setPixelRatio(1); renderer.setSize(S, S, false);
+renderer.setClearColor(0x000000, 0);
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.add(new THREE.HemisphereLight('#ffffff', '#9fb3d1', 0.9));
+const key = new THREE.DirectionalLight('#ffffff', 1.7); key.position.set(-3, 5, 6); scene.add(key);
+const rim = new THREE.DirectionalLight('#e3edff', 0.9); rim.position.set(4, 2, -4); scene.add(rim);
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 100);
+const gltf = await new GLTFLoader().loadAsync('/cloud-emotions.glb');
+const nodes = {};
+gltf.scene.children.forEach(n => nodes[n.name] = n);
+function prep(name) {
+  const n = nodes[name].clone(true);
+  n.position.set(0, 0, 0); n.updateMatrixWorld(true);
+  const body = n.children.find(c => c.name.startsWith('Body'));
+  const bb = new THREE.Box3().setFromObject(body);
+  const c = bb.getCenter(new THREE.Vector3());
+  n.position.set(-c.x, -c.y, 0); n.updateMatrixWorld(true);
+  return n;
+}
+// frame: a fixed box (world units) centered on the body, same for every mood
+window.render = (name, frameW, offY, supersample) => {
+  const n = prep(name); scene.add(n);
+  const ss = supersample || 2; const R = S * ss;
+  renderer.setSize(R, R, false);
+  const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const d = frameW / 2 / t;
+  camera.aspect = 1; camera.position.set(0, offY + d * 0.08, d); camera.lookAt(0, offY, 0); camera.updateProjectionMatrix();
+  renderer.render(scene, camera);
+  // downsample to S with 2D canvas
+  const out = document.createElement('canvas'); out.width = out.height = S;
+  const g = out.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(canvas, 0, 0, S, S);
+  scene.remove(n);
+  return out;
+};
+window.bbox = (name) => { const n = prep(name); const b = new THREE.Box3().setFromObject(n); return [b.min.x,b.min.y,b.max.x,b.max.y]; };
+window.png = (name, frameW, offY) => window.render(name, frameW, offY).toDataURL('image/png');
+window.icon = (mode, frameW, offY) => {
+  const cloud = window.render('Cloud_Calm', frameW, offY);
+  const out = document.createElement('canvas'); out.width = out.height = S; const g = out.getContext('2d');
+  const drawBg = (x, y, w, h) => {
+    const gr = g.createLinearGradient(0, y, 0, y + h); gr.addColorStop(0, '#4A90E6'); gr.addColorStop(1, '#A9CFFA');
+    g.fillStyle = gr; g.fillRect(x, y, w, h);
+    const rg = g.createRadialGradient(x + w * 0.5, y + h * 0.42, 0, x + w * 0.5, y + h * 0.42, w * 0.55);
+    rg.addColorStop(0, 'rgba(255,255,255,0.22)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = rg; g.fillRect(x, y, w, h);
+  };
+  const shadow = (cx, cy, rx, ry) => { g.save(); g.translate(cx, cy); g.scale(1, ry / rx); const sg = g.createRadialGradient(0,0,0,0,0,rx); sg.addColorStop(0,'rgba(18,40,90,0.30)'); sg.addColorStop(1,'rgba(18,40,90,0)'); g.fillStyle = sg; g.beginPath(); g.arc(0,0,rx,0,Math.PI*2); g.fill(); g.restore(); };
+  if (mode === 'ios') {
+    drawBg(0, 0, S, S); shadow(S/2, S*0.80, S*0.33, S*0.05); g.drawImage(cloud, 0, 0);
+  } else {
+    // macOS: 824 px rounded square centered, 100 px margin, soft drop shadow
+    const x = 100, y = 100, w = 824, r = 185;
+    const path = () => { g.beginPath(); g.roundRect(x, y, w, w, r); };
+    g.save(); g.shadowColor = 'rgba(0,0,0,0.28)'; g.shadowBlur = 28; g.shadowOffsetY = 12; path(); g.fillStyle = '#6aa6ee'; g.fill(); g.restore();
+    g.save(); path(); g.clip(); drawBg(x, y, w, w); shadow(S/2, y + w*0.80, w*0.33, w*0.05);
+    g.drawImage(cloud, x, y, w, w);
+    g.strokeStyle = 'rgba(255,255,255,0.18)'; g.lineWidth = 2; path(); g.stroke(); g.restore();
+  }
+  return out.toDataURL('image/png');
+};
+window.ready = true;
+</script></body></html>

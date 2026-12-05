@@ -1,0 +1,579 @@
+[
+  {
+    "name": "hello",
+    "message": {
+      "t": "hello",
+      "nonce": "bm9uY2Utb25l",
+      "serverVersion": "0.9.0",
+      "machine": {
+        "id": "5318aec52581d563",
+        "name": "Mac",
+        "os": "darwin",
+        "backend": "iterm2",
+        "features": [
+          "resume",
+          "groups.nest"
+        ],
+        "providers": [
+          {
+            "id": "claude",
+            "label": "Claude",
+            "accounts": true
+          }
+        ]
+      },
+      "brain": {
+        "provider": "claude",
+        "model": "claude-haiku-5-5"
+      }
+    },
+    "expect": {
+      "nonce": "bm9uY2Utb25l",
+      "machineName": "Mac",
+      "features": [
+        "resume",
+        "groups.nest"
+      ]
+    }
+  },
+  {
+    "name": "tree with nested groups and tolerant fields",
+    "message": {
+      "t": "tree",
+      "machine": {
+        "id": "5318aec52581d563",
+        "name": "Mac"
+      },
+      "groups": [
+        {
+          "id": "g1",
+          "name": "SERVER",
+          "color": "#32d74b",
+          "collapsed": false,
+          "tabIds": [
+            "t1"
+          ],
+          "windowId": "w1",
+          "parentId": null
+        },
+        {
+          "id": "g2",
+          "name": "Billing",
+          "color": "#0a84ff",
+          "collapsed": false,
+          "tabIds": [
+            "t2"
+          ],
+          "windowId": "w1",
+          "parentId": "g1"
+        },
+        {
+          "id": "g3",
+          "name": "tmux",
+          "color": null,
+          "collapsed": false,
+          "tabIds": [],
+          "windowId": "tmux"
+        }
+      ],
+      "tabs": [
+        {
+          "id": "t1",
+          "title": "api tests",
+          "groupId": "g1",
+          "windowId": "w1",
+          "index": 0,
+          "sessions": [
+            {
+              "id": "s1",
+              "title": "",
+              "cwd": "/Users/alex/code/acme",
+              "job": "2.1.330",
+              "cols": 120,
+              "rows": 40,
+              "claude": {
+                "status": "working",
+                "detail": "Running npm test"
+              },
+              "kind": "claude",
+              "remoteMachine": null,
+              "provider": "claude",
+              "model": "claude-opus-5-5",
+              "account": {
+                "id": "main",
+                "label": "Personal",
+                "plan": "Max 5x",
+                "color": "#eb5963"
+              }
+            },
+            {
+              "id": "s1b",
+              "title": "logs",
+              "cwd": "/Users/alex/code/acme",
+              "job": "zsh",
+              "cols": 120,
+              "rows": 40,
+              "claude": null,
+              "kind": "shell",
+              "remoteMachine": null
+            }
+          ]
+        },
+        {
+          "id": "t2",
+          "title": "billing",
+          "groupId": "g2",
+          "windowId": "w1",
+          "index": 1,
+          "sessions": [
+            {
+              "id": "s2",
+              "title": "",
+              "cwd": "/Users/alex/code/acme",
+              "job": "claude",
+              "cols": 120,
+              "rows": 40,
+              "claude": {
+                "status": "waiting",
+                "detail": "Allow Bash?"
+              },
+              "kind": "claude",
+              "remoteMachine": null,
+              "provider": "claude",
+              "model": null,
+              "name": "My billing pane"
+            }
+          ]
+        },
+        {
+          "id": "t3",
+          "title": "~",
+          "groupId": null,
+          "windowId": "w1",
+          "index": 2,
+          "sessions": [
+            {
+              "id": "s3",
+              "title": "",
+              "cwd": "/Users/alex/code/acme",
+              "job": "zsh",
+              "cols": 120,
+              "rows": 40,
+              "claude": {
+                "status": "some-future-status"
+              },
+              "kind": "shell",
+              "remoteMachine": null,
+              "provider": 42
+            }
+          ]
+        }
+      ]
+    },
+    "expect": {
+      "groups": 3,
+      "tabs": 3,
+      "subGroupOf": {
+        "g2": "g1"
+      },
+      "defaultColorFor": "g3",
+      "statuses": {
+        "t1": "working",
+        "t2": "waiting",
+        "t3": null
+      },
+      "sessionName": {
+        "s2": "My billing pane"
+      }
+    }
+  },
+  {
+    "name": "auth ok",
+    "message": {
+      "t": "ok",
+      "id": "auth",
+      "sessionToken": "tok_123",
+      "expiresAt": 1800000600000
+    },
+    "expect": {
+      "id": "auth",
+      "sessionToken": "tok_123"
+    }
+  },
+  {
+    "name": "snapshot ok",
+    "message": {
+      "t": "ok",
+      "id": "r1",
+      "groups": [
+        {
+          "id": "g1",
+          "name": "SERVER",
+          "color": "#32d74b",
+          "collapsed": false,
+          "tabIds": [
+            "t1"
+          ],
+          "windowId": "w1",
+          "parentId": null
+        },
+        {
+          "id": "g2",
+          "name": "Billing",
+          "color": "#0a84ff",
+          "collapsed": false,
+          "tabIds": [
+            "t2"
+          ],
+          "windowId": "w1",
+          "parentId": "g1"
+        },
+        {
+          "id": "g3",
+          "name": "tmux",
+          "color": null,
+          "collapsed": false,
+          "tabIds": [],
+          "windowId": "tmux"
+        }
+      ],
+      "tabs": [
+        {
+          "id": "t1",
+          "title": "api tests",
+          "groupId": "g1",
+          "windowId": "w1",
+          "index": 0,
+          "sessions": [
+            {
+              "id": "s1",
+              "title": "",
+              "cwd": "/Users/alex/code/acme",
+              "job": "2.1.330",
+              "cols": 120,
+              "rows": 40,
+              "claude": {
+                "status": "working",
+                "detail": "Running npm test"
+              },
+              "kind": "claude",
+              "remoteMachine": null,
+              "provider": "claude",
+              "model": "claude-opus-5-5",
+              "account": {
+                "id": "main",
+                "label": "Personal",
+                "plan": "Max 5x",
+                "color": "#eb5963"
+              }
+            },
+            {
+              "id": "s1b",
+              "title": "logs",
+              "cwd": "/Users/alex/code/acme",
+              "job": "zsh",
+              "cols": 120,
+              "rows": 40,
+              "claude": null,
+              "kind": "shell",
+              "remoteMachine": null
+            }
+          ]
+        },
+        {
+          "id": "t2",
+          "title": "billing",
+          "groupId": "g2",
+          "windowId": "w1",
+          "index": 1,
+          "sessions": [
+            {
+              "id": "s2",
+              "title": "",
+              "cwd": "/Users/alex/code/acme",
+              "job": "claude",
+              "cols": 120,
+              "rows": 40,
+              "claude": {
+                "status": "waiting",
+                "detail": "Allow Bash?"
+              },
+              "kind": "claude",
+              "remoteMachine": null,
+              "provider": "claude",
+              "model": null,
+              "name": "My billing pane"
+            }
+          ]
+        },
+        {
+          "id": "t3",
+          "title": "~",
+          "groupId": null,
+          "windowId": "w1",
+          "index": 2,
+          "sessions": [
+            {
+              "id": "s3",
+              "title": "",
+              "cwd": "/Users/alex/code/acme",
+              "job": "zsh",
+              "cols": 120,
+              "rows": 40,
+              "claude": {
+                "status": "some-future-status"
+              },
+              "kind": "shell",
+              "remoteMachine": null,
+              "provider": 42
+            }
+          ]
+        }
+      ]
+    },
+    "expect": {
+      "id": "r1",
+      "tabs": 3
+    }
+  },
+  {
+    "name": "pair ok",
+    "message": {
+      "t": "ok",
+      "id": "pair",
+      "deviceId": "dev_7f3a9c21"
+    },
+    "expect": {
+      "deviceId": "dev_7f3a9c21"
+    }
+  },
+  {
+    "name": "err with code",
+    "message": {
+      "t": "err",
+      "id": "r7",
+      "error": "the tab changed",
+      "code": "E_TARGET_CHANGED"
+    },
+    "expect": {
+      "id": "r7",
+      "message": "the tab changed",
+      "code": "E_TARGET_CHANGED"
+    }
+  },
+  {
+    "name": "notice",
+    "message": {
+      "t": "notice",
+      "level": "warn",
+      "text": "Screen Recording permission is off"
+    },
+    "expect": {
+      "text": "Screen Recording permission is off"
+    }
+  },
+  {
+    "name": "agent.status",
+    "message": {
+      "t": "agent.status",
+      "state": "thinking",
+      "detail": "Reading",
+      "brain": {
+        "provider": "claude",
+        "model": "x"
+      }
+    },
+    "expect": {
+      "state": "thinking"
+    }
+  },
+  {
+    "name": "agent.msg",
+    "message": {
+      "t": "agent.msg",
+      "role": "agent",
+      "text": "Done.",
+      "speak": true,
+      "seq": 4
+    },
+    "expect": {
+      "text": "Done."
+    }
+  },
+  {
+    "name": "agent.approval.cancel",
+    "message": {
+      "t": "agent.approval.cancel",
+      "approvalId": "ap_fixture_1",
+      "reason": "timeout"
+    },
+    "expect": {
+      "approvalId": "ap_fixture_1"
+    }
+  },
+  {
+    "name": "unknown type",
+    "message": {
+      "t": "usage",
+      "accounts": []
+    },
+    "expect": {
+      "unknown": true
+    }
+  },
+  {
+    "name": "agent.approval send_to_terminal #1",
+    "message": {
+      "t": "agent.approval",
+      "approvalId": "ap_fixture_1",
+      "tool": "send_to_terminal",
+      "summary": "Fixture 1",
+      "action": {
+        "tool": "send_to_terminal",
+        "args": {
+          "job": "claude",
+          "key": "enter",
+          "kind": "claude",
+          "sessionId": "s1",
+          "tabId": "t1",
+          "task": "Run the tests",
+          "text": "yes, run them",
+          "waiting": false,
+          "statusOk": true
+        }
+      },
+      "actionBytesB64": "cGFqYW1hLWFjdGlvbi12MQpzZW5kX3RvX3Rlcm1pbmFsCnsiam9iIjoiY2xhdWRlIiwia2V5IjoiZW50ZXIiLCJraW5kIjoiY2xhdWRlIiwic2Vzc2lvbklkIjoiczEiLCJzdGF0dXNPayI6dHJ1ZSwidGFiSWQiOiJ0MSIsInRhc2siOiJSdW4gdGhlIHRlc3RzIiwidGV4dCI6InllcywgcnVuIHRoZW0iLCJ3YWl0aW5nIjpmYWxzZX0=",
+      "expiresAt": 1800000060000,
+      "tier": 2,
+      "warnings": [],
+      "utterance": "fixture",
+      "influencedByTerminalOutput": false
+    },
+    "expect": {
+      "approvalId": "ap_fixture_1",
+      "tool": "send_to_terminal",
+      "tier": 2,
+      "actionSha256": "a5e62461d400a791dcf4dc7b05630abb0ece16bee741d3c00ec880050957a3b4",
+      "approveMessageAllow": "pajama-approve-v1|ap_fixture_1|a5e62461d400a791dcf4dc7b05630abb0ece16bee741d3c00ec880050957a3b4|true",
+      "approveMessageDeny": "pajama-approve-v1|ap_fixture_1|a5e62461d400a791dcf4dc7b05630abb0ece16bee741d3c00ec880050957a3b4|false",
+      "unshown": [],
+      "hiddenChars": false
+    }
+  },
+  {
+    "name": "agent.approval spawn_worker #2",
+    "message": {
+      "t": "agent.approval",
+      "approvalId": "ap_fixture_2",
+      "tool": "spawn_worker",
+      "summary": "Fixture 2",
+      "action": {
+        "tool": "spawn_worker",
+        "args": {
+          "group": "WORK",
+          "title": "api",
+          "cwd": "/Users/alex/code/acme/api",
+          "prompt": "line one\nline two",
+          "task": "API work",
+          "objective": "fix the db"
+        }
+      },
+      "actionBytesB64": "cGFqYW1hLWFjdGlvbi12MQpzcGF3bl93b3JrZXIKeyJjd2QiOiIvVXNlcnMvYWxleC9jb2RlL2FjbWUvYXBpIiwiZ3JvdXAiOiJXT1JLIiwib2JqZWN0aXZlIjoiZml4IHRoZSBkYiIsInByb21wdCI6ImxpbmUgb25lXG5saW5lIHR3byIsInRhc2siOiJBUEkgd29yayIsInRpdGxlIjoiYXBpIn0=",
+      "expiresAt": 1800000060000,
+      "tier": 2,
+      "warnings": [],
+      "utterance": "fixture",
+      "influencedByTerminalOutput": false
+    },
+    "expect": {
+      "approvalId": "ap_fixture_2",
+      "tool": "spawn_worker",
+      "tier": 2,
+      "actionSha256": "0577ef8e6e0e6c3930641ded869ddd7cb17c0eca64c25293ac40d316133ccb3a",
+      "approveMessageAllow": "pajama-approve-v1|ap_fixture_2|0577ef8e6e0e6c3930641ded869ddd7cb17c0eca64c25293ac40d316133ccb3a|true",
+      "approveMessageDeny": "pajama-approve-v1|ap_fixture_2|0577ef8e6e0e6c3930641ded869ddd7cb17c0eca64c25293ac40d316133ccb3a|false",
+      "unshown": [],
+      "hiddenChars": false
+    }
+  },
+  {
+    "name": "agent.approval close_tab #3",
+    "message": {
+      "t": "agent.approval",
+      "approvalId": "ap_fixture_3",
+      "tool": "close_tab",
+      "summary": "Fixture 3",
+      "action": {
+        "tool": "close_tab",
+        "args": {
+          "tabId": "t3",
+          "jobs": [
+            "zsh"
+          ]
+        }
+      },
+      "actionBytesB64": "cGFqYW1hLWFjdGlvbi12MQpjbG9zZV90YWIKeyJqb2JzIjpbInpzaCJdLCJ0YWJJZCI6InQzIn0=",
+      "expiresAt": 1800000060000,
+      "tier": 3,
+      "warnings": [
+        "Text goes to a shell"
+      ],
+      "utterance": "fixture",
+      "influencedByTerminalOutput": false
+    },
+    "expect": {
+      "approvalId": "ap_fixture_3",
+      "tool": "close_tab",
+      "tier": 3,
+      "actionSha256": "87ffe90a409813338d66242f5138909dd5b74c2a7c0422787762bf36bdd032f9",
+      "approveMessageAllow": "pajama-approve-v1|ap_fixture_3|87ffe90a409813338d66242f5138909dd5b74c2a7c0422787762bf36bdd032f9|true",
+      "approveMessageDeny": "pajama-approve-v1|ap_fixture_3|87ffe90a409813338d66242f5138909dd5b74c2a7c0422787762bf36bdd032f9|false",
+      "unshown": [],
+      "hiddenChars": false
+    }
+  },
+  {
+    "name": "agent.approval send_to_terminal #4",
+    "message": {
+      "t": "agent.approval",
+      "approvalId": "ap_fixture_4",
+      "tool": "send_to_terminal",
+      "summary": "Fixture 4",
+      "action": {
+        "tool": "send_to_terminal",
+        "args": {
+          "sessionId": "s1",
+          "tabId": "t1",
+          "text": "ls‮",
+          "key": "enter",
+          "kind": "shell",
+          "job": "zsh",
+          "waiting": false,
+          "extra": {
+            "nested": true
+          }
+        }
+      },
+      "actionBytesB64": "cGFqYW1hLWFjdGlvbi12MQpzZW5kX3RvX3Rlcm1pbmFsCnsiZXh0cmEiOnsibmVzdGVkIjp0cnVlfSwiam9iIjoienNoIiwia2V5IjoiZW50ZXIiLCJraW5kIjoic2hlbGwiLCJzZXNzaW9uSWQiOiJzMSIsInRhYklkIjoidDEiLCJ0ZXh0IjoibHPigK4iLCJ3YWl0aW5nIjpmYWxzZX0=",
+      "expiresAt": 1800000060000,
+      "tier": 3,
+      "warnings": [
+        "Text goes to a shell"
+      ],
+      "utterance": "fixture",
+      "influencedByTerminalOutput": false
+    },
+    "expect": {
+      "approvalId": "ap_fixture_4",
+      "tool": "send_to_terminal",
+      "tier": 3,
+      "actionSha256": "2376d1cd293bad00625498bf289f6a97386df503fe5e3c40e22e063232e0d27e",
+      "approveMessageAllow": "pajama-approve-v1|ap_fixture_4|2376d1cd293bad00625498bf289f6a97386df503fe5e3c40e22e063232e0d27e|true",
+      "approveMessageDeny": "pajama-approve-v1|ap_fixture_4|2376d1cd293bad00625498bf289f6a97386df503fe5e3c40e22e063232e0d27e|false",
+      "unshown": [
+        "extra"
+      ],
+      "hiddenChars": true
+    }
+  }
+]

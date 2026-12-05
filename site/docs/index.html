@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en" data-type="software" data-radius="soft" data-buttons="pill" data-motion="on">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Clusty docs: setup, pairing, agents and relay</title>
+<meta name="description" content="How to set up Clusty: pairing, notifications, Apple Watch, Android, Claude Code, Codex and Gemini CLI hooks, server health checks, the hosted relay, Tailscale direct mode and self-hosting.">
+<meta name="page-type" content="software">
+<meta name="site-kind" content="software">
+<link rel="canonical" href="https://clusty.lukashellesch.com/docs/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Clusty">
+<meta property="og:title" content="Clusty docs: setup, pairing, agents and relay">
+<meta property="og:description" content="How to set up Clusty: pairing, notifications, Apple Watch, Claude Code, Codex and Gemini CLI hooks, server health checks, Tailscale direct mode and self-hosting the relay.">
+<meta property="og:url" content="https://clusty.lukashellesch.com/docs/">
+<meta property="og:image" content="https://clusty.lukashellesch.com/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#070b14" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/css/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Clusty home"><img src="/assets/img/clusty-icon-96.webp" alt="" width="30" height="30">Clusty</a>
+    <ul class="nav__links">
+      <li><a href="/#features">Features</a></li>
+      <li><a href="/#pricing">Pricing</a></li>
+      <li><a href="/docs/" aria-current="page">Docs</a></li>
+      <li><a href="/security/">Security</a></li>
+    </ul>
+    <div class="nav__end">
+      <a class="btn btn--sm" href="/install/">Install Clusty</a>
+      <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Open menu"><svg class="i-menu" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg><svg class="i-close" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="menu-cta"><a class="btn" href="/install/">Install Clusty</a></div>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="page-hero">
+  <div class="wrap">
+    <div>
+      <h1>Clusty docs</h1>
+      <p>Setup, pairing and every option, for the public beta. The <a class="link" href="/install/#quick-start">quick start</a> has the short version.</p>
+    </div>
+    <img src="/assets/img/clusty-thinking-360.webp" alt="Clusty thinking" width="360" height="277">
+  </div>
+</section>
+
+<section class="page-section">
+  <div class="wrap docs">
+    <nav class="toc" aria-label="On this page"><b>On this page</b><a href="#getting-started">Getting started</a><a href="#pairing">Pairing</a><a href="#notifications">Notifications</a><a href="#apple-watch">Apple Watch</a><a href="#agents">Agents</a><a href="#health">Server health checks</a><a href="#android">Android beta</a><a href="#tailscale">Tailscale direct mode</a><a href="#cloud">Hosted relay</a><a href="#self-host">Self-hosting the relay</a><a href="#troubleshooting">Troubleshooting</a></nav>
+    <article class="prose">
+
+      <h2 id="getting-started">Getting started</h2>
+      <p>Clusty has three parts. The <b>bridge</b> runs on your computer and talks to your terminals. The <b>app</b> runs on your iPhone, Apple Watch or Android phone. The <b>relay</b> passes encrypted messages between them, so they do not need to be on the same network.</p>
+      <ol>
+        <li>Install the bridge: <code>curl -fsSL https://<span data-domain>clusty.lukashellesch.com</span>/install.sh | sh</code></li>
+        <li>Install the app: the TestFlight beta on iPhone, which brings the watch app, or the beta APK on Android.</li>
+        <li>Run <code>clusty serve</code> and keep it running. In a second terminal run <code>clusty pair</code>, scan the QR code and type the 6-digit code.</li>
+      </ol>
+      <p>The <a href="/install/">install page</a> has the exact commands for each system. Clusty is in public beta and free, the hosted relay included.</p>
+      <table>
+        <thead><tr><th>Part</th><th>Beta today</th><th>Coming later</th></tr></thead>
+        <tbody>
+          <tr><td>Phone and watch</td><td>iPhone with iOS 26 and Apple Watch with watchOS 26 through TestFlight, Android 9 or later as an APK</td><td>App Store, Google Play</td></tr>
+          <tr><td>Computer</td><td>macOS with iTerm2, Linux with tmux, Windows through WSL2, any terminal through <code>clusty run</code></td><td>Native Windows, the signed Clusty Mac app, Homebrew</td></tr>
+        </tbody>
+      </table>
+
+      <h2 id="pairing">Pairing</h2>
+      <p>Pairing links one phone to one computer. Run it on the computer:</p>
+      <div class="code"><pre><code><span class="dim">$ </span>clusty pair</code></pre></div>
+      <p><code>clusty serve</code> has to be running. The bridge prints a QR code that carries the relay's address, the bridge's public key and a one-time secret that expires after 5 minutes. With <code>clusty pair --direct</code> it carries the computer's Tailscale address and the fingerprint of the bridge's certificate instead.</p>
+      <ol>
+        <li>Scan the QR code in the app. The phone creates its keys, inside the Secure Enclave on iPhone or the Android Keystore, and sends the public halves to the bridge.</li>
+        <li>The phone shows a 6-digit code, for example <span class="mono">482 913</span>.</li>
+        <li>Type that code into the terminal where it asks for the 6-digit code shown on the phone, then tap I typed it on my computer in the app. Both sides compute the code from the same keys and secret, so a match proves nobody swapped a key in between.</li>
+      </ol>
+      <p>A wrong code, or no code before the QR expires, cancels the pairing. Run <code>clusty pair</code> again to start over.</p>
+      <h3>Removing a device</h3>
+      <div class="code"><pre><code><span class="dim">$ </span>clusty devices rm &lt;id&gt;</code></pre></div>
+      <p>The device loses access with its next message. A device that has not connected for 30 days expires and has to pair again. To cut every device and stop the bridge at once:</p>
+      <div class="code"><pre><code><span class="dim">$ </span>clusty kill</code></pre></div>
+
+      <h2 id="notifications">Notifications</h2>
+      <p>Clusty sends a push when an agent goes from working to waiting for you, and when a task finishes.</p>
+      <ul>
+        <li><b>A terminal needs you</b>, with the tab number, when an agent asks a question or wants permission.</li>
+        <li><b>A task finished</b>, with the tab number, when an agent is done.</li>
+      </ul>
+      <p>The wording is fixed on purpose. Tab titles can be set by any program, and screen text can hold secrets, so neither goes to your lock screen or through Apple's push service. Tap the notification and the app opens that tab, where you see the real title once your phone is unlocked.</p>
+      <p>Push notifications go through the <a href="#cloud">hosted relay</a> to iPhone and Apple Watch. The Android beta has no push notifications yet. To keep your lock screen quiet, Clusty sends at most a few alerts a minute and never the same alert for one tab twice within a minute.</p>
+
+      <h2 id="apple-watch">Apple Watch</h2>
+      <p>The watch app shows your tabs and their status and lets you answer a waiting agent with Yes or No. It talks to the bridge through your iPhone and has no keys of its own.</p>
+      <ul>
+        <li>Before your answer is typed, the bridge checks that the same prompt is still on screen. If it changed, nothing is typed and the watch tells you so.</li>
+        <li>From the watch you can pick Yes or No only. Options such as "always allow" or "don't ask again" are never offered there.</li>
+        <li>Approvals the bridge rates as risky are sent to the iPhone, where they need Face ID.</li>
+      </ul>
+      <p>When you use more than one computer, choose which one the watch follows in the iPhone app.</p>
+
+      <h2 id="agents">Agents</h2>
+      <p>Every program in a terminal tab shows up live, and you can type into it and send keys such as Esc, Tab and Ctrl-C. Agents that report their state also get a status chip (working, needs you, done or idle) and push notifications.</p>
+      <h3>Claude Code</h3>
+      <p>Install the status hooks once on each computer:</p>
+      <div class="code"><pre><code><span class="dim">$ </span>clusty hooks install</code></pre></div>
+      <p>The hooks report each prompt, tool call and permission request to the bridge. They are added next to your own settings, with a backup first, and Claude Code picks them up in new sessions. Clusty also checks that the program in the tab is the real Claude Code binary, not a program that only names itself that way. The app can show Claude's last answers as text you can copy.</p>
+      <h3>Codex and Gemini CLI</h3>
+      <p>Both run in a terminal tab like any other program, so you can watch them, type and answer their prompts. For status chips and notifications, install their hooks:</p>
+      <div class="code"><pre><code><span class="dim">$ </span>clusty hooks install --provider codex</code></pre></div>
+      <div class="code"><pre><code><span class="dim">$ </span>clusty hooks install --provider gemini</code></pre></div>
+      <p>Codex skips new hooks until you trust them: start codex, run <code>/hooks</code> and trust the Clusty entries. <code>clusty hooks status</code> shows what is installed.</p>
+      <h3>Any terminal app</h3>
+      <p>Not on iTerm2 or Clusty's tmux? <code>clusty run</code> wraps one command so the phone sees it, in any terminal:</p>
+      <div class="code"><pre><code><span class="dim">$ </span>clusty run claude</code></pre></div>
+      <p><code>clusty shims install</code> does this for you. It adds small shell functions for claude, codex, gemini, agy, cursor-agent, aider, opencode and amp to your shell's rc file, with a backup first.</p>
+      <h3>Starting an agent from your phone</h3>
+      <p>The app can open a new tab and start Claude Code in a folder you pick. Clusty types the command into a fresh shell only, never into a program that is already running.</p>
+
+      <h2 id="health">Server health checks</h2>
+      <p>This part is optional. Clusty does not run checks on its own. A checker you control writes a status file, and the bridge reads it and shows the result in the app's Server tab, on a watch complication and as a push when something fails.</p>
+      <ul>
+        <li>The status file lists each check with its service, its name, whether it passes and a short detail.</li>
+        <li>An event log next to it records when checks fail and recover.</li>
+        <li>Pushes say only "&lt;service&gt; needs care" or "&lt;service&gt; is back", never log text.</li>
+      </ul>
+      <p>The watch complication shows a green dot when everything passes, a red dot with the service name when something fails, and amber when the last check is older than 5 minutes.</p>
+
+      <h2 id="android">Android beta</h2>
+      <p>The Android app is a beta APK on our <a href="https://github.com/TheXik/clusty/releases" rel="noopener">GitHub releases</a>. It needs Android 9 or later. Google Play comes later.</p>
+      <ol>
+        <li>On your phone, download <a href="https://github.com/TheXik/clusty/releases/latest/download/clusty-android.apk">clusty-android.apk</a>.</li>
+        <li>Open the file. When Android asks, allow installs from your browser or file app, then tap Install.</li>
+        <li>Pair as above: <code>clusty pair</code>, scan, type the code.</li>
+      </ol>
+      <p>Its keys live in the Android Keystore, in StrongBox when the phone has it, and approvals use your fingerprint or face unlock. Push notifications and a watch app are not in the Android beta yet. The app also has a demo mode that runs without a computer.</p>
+
+      <h2 id="tailscale">Tailscale direct mode</h2>
+      <p>If you use <a href="https://tailscale.com" rel="noopener">Tailscale</a>, your phone can reach the bridge straight over it, with no relay in between. It is optional, the hosted relay works without it.</p>
+      <ol>
+        <li>Install Tailscale on your computer and your phone and sign in to the same account.</li>
+        <li>Run <code>clusty pair --direct</code>. The QR code then carries the computer's Tailscale address.</li>
+      </ol>
+      <p>When Tailscale is up, the bridge listens for direct connections only on the Tailscale address, next to the relay. On every connection it checks that the phone is a device of the same Tailscale user, that it is the device that paired, and that the phone signed in with its own key. Connections from anywhere else are refused before they reach Clusty.</p>
+      <div class="note">WireGuard, which Tailscale is built on, already encrypts the link. Clusty adds its own pinned TLS on top, so a mix-up in the network still cannot expose your terminals.</div>
+
+      <h2 id="cloud">Hosted relay</h2>
+      <p>The hosted relay is how your phone reaches your computer by default. It is free during the beta and needs no setup, no account and no VPN.</p>
+      <ul>
+        <li>No Tailscale or VPN to set up.</li>
+        <li>Encrypted push notifications to iPhone and Apple Watch.</li>
+        <li>Works from any network your phone and your computer can reach the internet from.</li>
+      </ul>
+      <p>The relay only forwards messages that your phone and your bridge sealed with keys it never sees. It cannot read your terminals and cannot type into them. What it does see is listed in the <a href="/security/#relay">threat model</a>.</p>
+      <p>Two features need Tailscale direct mode for now: localhost preview and the voice assistant. Typing, approvals, notifications and dictation work through the relay.</p>
+      <p>To turn the relay off and use Tailscale only, put <code>"relay": {"enabled": false}</code> in <code>~/.pajama/config.json</code>.</p>
+
+      <h2 id="self-host">Self-hosting the relay</h2>
+      <p>The relay is open source under the AGPL, in the <a href="https://github.com/TheXik/clusty" rel="noopener">Clusty repository</a>. It is a Cloudflare Worker with one Durable Object per pairing, so you can deploy your own copy to your Cloudflare account.</p>
+      <ul>
+        <li>A Cloudflare account to deploy the relay Worker to. The app connects over secure WebSockets, so the relay needs an https address.</li>
+        <li>Your relay's address in <code>~/.pajama/config.json</code> as <code>"relay": {"url": "https://relay.example.com"}</code>.</li>
+        <li>Then run <code>clusty pair</code>. The QR code carries your relay's address to the app.</li>
+      </ul>
+      <p>End to end encryption works the same with your own relay: it forwards sealed messages and holds no keys. Push notifications need the Clusty app's push credentials, which only the hosted relay has, so expect no pushes through your own relay.</p>
+
+      <h2 id="troubleshooting">Troubleshooting</h2>
+      <p>Run <code>clusty doctor</code> first. It checks the bridge, hooks and network and prints a fix for each problem. Install and pairing problems, such as a missing QR code or a code that does not match, are on the <a href="/install/#troubleshooting">install page</a>.</p>
+      <h3>The app shows my computer as offline</h3>
+      <p>Check that the computer is awake and online and that <code>clusty serve</code> is running. On a Mac the bridge keeps the computer awake while your phone is connected, but it cannot wake a computer that is already asleep. In Tailscale direct mode, check that both devices show as connected in Tailscale.</p>
+      <h3>"Device must be paired again"</h3>
+      <p>The device expired after 30 days without a connection, or it was removed. Pair it again.</p>
+      <h3>A tab has no status chip</h3>
+      <p>Status needs the agent's hooks. For Claude Code run <code>clusty hooks install</code> and start a new Claude session in that tab. Plain shells never show a status.</p>
+      <h3>My answer from the watch was not sent</h3>
+      <p>The prompt changed or closed between the moment you saw it and the moment you tapped. Clusty refuses to type into a screen you did not see. Open the tab on your iPhone to check what it shows now.</p>
+      <h3>No notifications</h3>
+      <p>Check that notifications for Clusty are allowed in iOS Settings. Focus modes can hold them back too. The Android beta has no push notifications yet.</p>
+      <h3>Something else</h3>
+      <p>Write to <a href="mailto:clusty@lukashellesch.com">clusty@lukashellesch.com</a> or open an issue on <a href="https://github.com/TheXik/clusty/issues" rel="noopener">GitHub</a>.</p>
+
+    </article>
+  </div>
+</section>
+
+</main>
+
+<footer class="closing closing--lite">
+  <div class="wrap">
+    <div>
+      <div class="foot">
+        <div><a class="brand" href="/"><img src="/assets/img/clusty-icon-96.webp" alt="" width="30" height="30">Clusty</a><p>A phone and watch remote for the terminals and AI agents on your computer. Public beta.</p></div>
+        <div><h3>Product</h3><ul><li><a href="/install/">Install</a></li><li><a href="/#pricing">Pricing</a></li><li><a href="/docs/">Docs</a></li><li><a href="https://github.com/TheXik/clusty" rel="noopener">GitHub</a></li></ul></div>
+        <div><h3>Guides</h3><ul><li><a href="/docs/#pairing">Pairing</a></li><li><a href="/docs/#self-host">Self-hosting the relay</a></li><li><a href="/install/#troubleshooting">Troubleshooting</a></li><li><a href="mailto:clusty@lukashellesch.com">Support</a></li></ul></div>
+        <div><h3>Trust</h3><ul><li><a href="/security/">Security</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/terms/">Terms</a></li></ul></div>
+      </div>
+      <div class="legal"><span>© <span data-year>2026</span> Clusty</span><span>Product names and logos are trademarks of their owners.</span></div>
+    </div>
+  </div>
+</footer>
+
+<script src="/assets/js/config.js"></script>
+<script src="/assets/js/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,202 @@
+# On a version tag (v1.2.3): build clusty for four targets, gate the Linux and macOS binaries with
+# the pty and relay end to end tests, build the Mac app DMGs (Developer ID signed and notarized only
+# when the Apple secrets exist, else ad-hoc and clearly named so), package tarballs and .debs, write
+# SHA256SUMS and the Homebrew files, and upload everything to the GitHub Release. docs/RELEASING.md.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "24"
+  BUN_VERSION: "1.4.2"
+  NFPM_VERSION: "v2.49.0"
+
+jobs:
+  binaries:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - id: v
+        name: version from the tag
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          v="${TAG#v}"
+          grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.]+)?$' <<< "$v" || { echo "bad tag $TAG"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: |
+          npm ci --prefix agent
+          npm ci --prefix bridge
+          npm run fetch-proto --prefix bridge
+      - name: cross-compile all targets
+        working-directory: bridge
+        run: bun scripts/build-binary.mjs --version "${{ steps.v.outputs.version }}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: binaries
+          path: |
+            dist/clusty-*
+            dist/VERSION
+          if-no-files-found: error
+
+  gate:
+    name: gate ${{ matrix.target }}
+    needs: binaries
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: linux-x64 }
+          # GitHub's arm64 Linux runners. Drop this row if the repo's plan has none.
+          - { os: ubuntu-24.04-arm, target: linux-arm64 }
+          - { os: macos-latest, target: darwin-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: binaries
+          path: dist
+      - run: |
+          npm ci --prefix agent
+          npm ci --prefix bridge
+          chmod +x dist/clusty-*-${{ matrix.target }}
+      - name: pty and relay end to end against the release binary
+        working-directory: bridge
+        env:
+          CLUSTY_TEST_BIN: ${{ github.workspace }}/dist/clusty-${{ needs.binaries.outputs.version }}-${{ matrix.target }}
+        run: |
+          "$CLUSTY_TEST_BIN" --version
+          node --test test/pty.test.ts test/binary-relay.test.ts
+
+  mac:
+    needs: [binaries, gate]
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.binaries.outputs.version }}
+      HAS_CERT: ${{ secrets.APPLE_DEVELOPER_ID_P12 != '' }}
+      HAS_NOTARY: ${{ secrets.NOTARY_KEY_P8 != '' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: binaries
+          path: dist
+      - run: chmod +x dist/clusty-*
+      - name: import the Developer ID certificate (only with the secrets)
+        if: env.HAS_CERT == 'true'
+        env:
+          P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+          P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          KC="$RUNNER_TEMP/release.keychain-db"
+          KC_PASS="$(openssl rand -hex 16)"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/devid.p12"
+          security create-keychain -p "$KC_PASS" "$KC"
+          security set-keychain-settings -lut 3600 "$KC"
+          security unlock-keychain -p "$KC_PASS" "$KC"
+          security import "$RUNNER_TEMP/devid.p12" -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PASS" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm -f "$RUNNER_TEMP/devid.p12"
+      - name: notary API key (only with the secrets)
+        if: env.HAS_NOTARY == 'true'
+        env:
+          P8: ${{ secrets.NOTARY_KEY_P8 }}
+        run: |
+          echo "$P8" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+          echo "NOTARY_KEY_PATH=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
+      - name: sign and notarize the macOS CLI binaries
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        run: bash packaging/macos/sign-cli.sh "$VERSION"
+      - name: Mac app DMGs (arm64 and x86_64)
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+          CLUSTY_BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          bash mac/PajamaBridge/build.sh --release --arch arm64 --version "$VERSION" --test
+          bash mac/PajamaBridge/build.sh --release --arch x86_64 --version "$VERSION"
+      - name: unsigned builds are named so
+        if: env.HAS_CERT != 'true'
+        run: |
+          for f in dist/Clusty-"$VERSION"-macos-*.dmg; do
+            mv "$f" "${f%.dmg}-unsigned.dmg"
+            rm -f "$f.sha256"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mac
+          path: |
+            dist/Clusty-*.dmg
+            dist/clusty-*-darwin-*
+          if-no-files-found: error
+
+  publish:
+    needs: [binaries, mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.binaries.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: binaries
+          path: dist
+      # The signed macOS binaries replace the unsigned ones from the binaries job.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mac
+          path: dist
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: stable
+      - name: nfpm (pinned)
+        run: go install "github.com/goreleaser/nfpm/v2/cmd/nfpm@${NFPM_VERSION}"
+      - name: tarballs, debs, SHA256SUMS
+        env:
+          CLUSTY_DEB_MAINTAINER: ${{ vars.CLUSTY_DEB_MAINTAINER }}
+        run: |
+          chmod +x dist/clusty-*
+          GOBIN="$(go env GOPATH)/bin"
+          export PATH="$GOBIN:$PATH"
+          [ -n "$CLUSTY_DEB_MAINTAINER" ] || unset CLUSTY_DEB_MAINTAINER
+          # Unsigned DMGs (-unsigned.dmg) get a checksum but never a cask: fill.sh only takes the signed names.
+          sh packaging/package.sh --version "$VERSION"
+          sh packaging/homebrew/fill.sh --version "$VERSION"
+      - name: upload to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          assets=$(ls dist/clusty-"$VERSION"-*.tar.gz dist/clusty_"$VERSION"_*.deb dist/Clusty-"$VERSION"-macos-*.dmg dist/SHA256SUMS)
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Clusty $VERSION" --notes "Install: curl -fsSL https://clusty.lukashellesch.com/install.sh | sh" --draft
+          gh release upload "$TAG" $assets --clobber
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: homebrew
+          path: dist/homebrew

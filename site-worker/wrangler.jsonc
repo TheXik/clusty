@@ -1,0 +1,15 @@
+// Static website at clusty.lukashellesch.com: Workers static assets only, no Worker code.
+// Deploy: npx wrangler deploy -c site-worker/wrangler.jsonc (from the repo root).
+{
+  "name": "clusty-site",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "clusty.lukashellesch.com", "custom_domain": true }],
+  "assets": {
+    "directory": "../site",
+    "not_found_handling": "404-page",
+    "html_handling": "auto-trailing-slash"
+  },
+  "observability": { "enabled": false }
+}

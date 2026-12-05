@@ -1,0 +1,19 @@
+// Clusty push worker. Private: no workers.dev URL, no preview URLs, no routes. The relay
+// reaches it through its PUSH service binding only.
+// Secrets (wrangler secret put -c push/wrangler.jsonc <NAME>): APNS_KEY_P8, APNS_KEY_ID, FCM_SERVICE_ACCOUNT.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "clusty-push",
+  "main": "../src/push/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "vars": {
+    // The app's bundle id (APNs topic). Change it here if the app is renamed.
+    "APNS_BUNDLE_ID": "com.lukashellesch.pajama",
+    "APNS_TEAM_ID": "Y2JC2VK9VP"
+  },
+  "observability": { "enabled": false },
+  "logpush": false,
+  "upload_source_maps": false
+}

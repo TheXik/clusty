@@ -1,0 +1,16 @@
+# The bridge's tmux server (socket "pajama") in its own unit: restarting the bridge never kills
+# these sessions. The bridge never starts a tmux server itself. Needs tmux (apt install tmux).
+# Attach from a terminal with: tmux -L pajama attach
+[Unit]
+Description=Clusty tmux server (socket pajama)
+ConditionPathExists=/usr/bin/tmux
+
+[Service]
+Type=forking
+ExecStart=/usr/bin/tmux -L pajama new-session -d -s main
+# always: `tmux kill-server` exits 0.
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

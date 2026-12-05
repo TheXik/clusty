@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1A1E33"/>
+      <stop offset="1" stop-color="#0A0B12"/>
+    </linearGradient>
+    <linearGradient id="cap" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8E9BFF"/>
+      <stop offset="1" stop-color="#6574F0"/>
+    </linearGradient>
+    <clipPath id="capclip">
+      <path d="M190 430 C230 250 430 170 600 200 C720 222 800 300 830 420 C760 360 680 330 610 340 C520 300 420 330 380 410 Z"/>
+    </clipPath>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <!-- prompt -->
+  <path d="M250 500 L420 640 L250 780" fill="none" stroke="#ECEEFB" stroke-width="84" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="490" y="736" width="290" height="84" rx="42" fill="#ECEEFB"/>
+  <!-- nightcap -->
+  <path d="M190 430 C230 250 430 170 600 200 C720 222 800 300 830 420 C760 360 680 330 610 340 C520 300 420 330 380 410 Z" fill="url(#cap)"/>
+  <g clip-path="url(#capclip)" stroke="#C7CDFF" stroke-width="22" opacity="0.55">
+    <path d="M300 100 L250 520"/><path d="M400 100 L350 520"/><path d="M500 100 L450 520"/><path d="M600 100 L550 520"/><path d="M700 100 L650 520"/><path d="M800 100 L750 520"/>
+  </g>
+  <rect x="170" y="400" width="250" height="70" rx="35" fill="#F2F3FB" transform="rotate(-8 295 435)"/>
+  <circle cx="842" cy="440" r="56" fill="#F2F3FB"/>
+</svg>

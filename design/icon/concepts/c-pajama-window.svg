@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1C2140"/>
+      <stop offset="1" stop-color="#090A12"/>
+    </linearGradient>
+    <clipPath id="win"><rect x="152" y="212" width="720" height="600" rx="72"/></clipPath>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect x="152" y="212" width="720" height="600" rx="72" fill="#151935"/>
+  <g clip-path="url(#win)" fill="#2A3170">
+    <rect x="182" y="212" width="34" height="600"/><rect x="282" y="212" width="34" height="600"/><rect x="382" y="212" width="34" height="600"/><rect x="482" y="212" width="34" height="600"/><rect x="582" y="212" width="34" height="600"/><rect x="682" y="212" width="34" height="600"/><rect x="782" y="212" width="34" height="600"/>
+  </g>
+  <g clip-path="url(#win)"><rect x="152" y="212" width="720" height="110" fill="#22285A"/></g>
+  <circle cx="232" cy="267" r="20" fill="#F2F3FB"/><circle cx="292" cy="267" r="20" fill="#F2F3FB" opacity="0.6"/><circle cx="352" cy="267" r="20" fill="#F2F3FB" opacity="0.35"/>
+  <path d="M260 460 L390 570 L260 680" fill="none" stroke="#ECEEFB" stroke-width="72" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="450" y="644" width="230" height="72" rx="36" fill="#F7C873"/>
+  <rect x="152" y="212" width="720" height="600" rx="72" fill="none" stroke="#3A4290" stroke-width="6"/>
+</svg>

@@ -1,0 +1,58 @@
+# Homebrew formula template for the clusty CLI. packaging/homebrew/fill.sh writes the real file
+# (version and sha256 from dist/SHA256SUMS) to dist/homebrew/Formula/clusty.rb, which goes to the tap
+# repo TheXik/homebrew-tap. Users: brew install thexik/tap/clusty
+class Clusty < Formula
+  desc "Bridge between your terminals, coding agents and the Clusty phone app"
+  homepage "https://clusty.lukashellesch.com"
+  version "@VERSION@"
+  # TODO(founder): add `license "..."` once the bridge's license is decided (brew audit asks for it).
+
+  on_macos do
+    on_arm do
+      url "https://github.com/TheXik/clusty/releases/download/v#{version}/clusty-#{version}-darwin-arm64.tar.gz"
+      sha256 "@SHA_DARWIN_ARM64@"
+    end
+    on_intel do
+      url "https://github.com/TheXik/clusty/releases/download/v#{version}/clusty-#{version}-darwin-x64.tar.gz"
+      sha256 "@SHA_DARWIN_X64@"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "https://github.com/TheXik/clusty/releases/download/v#{version}/clusty-#{version}-linux-arm64.tar.gz"
+      sha256 "@SHA_LINUX_ARM64@"
+    end
+    on_intel do
+      url "https://github.com/TheXik/clusty/releases/download/v#{version}/clusty-#{version}-linux-x64.tar.gz"
+      sha256 "@SHA_LINUX_X64@"
+    end
+  end
+
+  conflicts_with cask: "thexik/tap/clusty", because: "the Clusty app already contains the clusty binary"
+
+  def install
+    bin.install "clusty"
+  end
+
+  def caveats
+    <<~EOS
+      Pair your phone:
+        clusty serve      (or: brew services start clusty)
+        clusty pair
+      Hooks, the status line and the Chrome takeover pin the path of this binary. After
+      `brew upgrade clusty`, run `clusty hooks install` (and `clusty takeover install`) again.
+    EOS
+  end
+
+  service do
+    run [opt_bin/"clusty", "serve"]
+    keep_alive true
+    log_path var/"log/clusty.log"
+    error_log_path var/"log/clusty.log"
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/clusty --version")
+  end
+end

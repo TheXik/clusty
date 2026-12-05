@@ -1,0 +1,76 @@
+# Clusty (macOS)
+
+A floating island with Clusty the cloud, a menu bar dot and a full window that start and stop `pajama serve` and show whether it runs.
+The app is called Clusty, internal names stay Pajama (bundle id `com.lukashellesch.PajamaBridge`, the `PajamaBridge` executable and Swift module, `~/.pajama`, the `pajama` CLI).
+It is only a launcher and viewer, the bridge itself is unchanged.
+
+## Build and install
+
+```sh
+mac/PajamaBridge/build.sh                    # developer build, installs ~/Applications/Clusty.app (repo bridge)
+mac/PajamaBridge/build.sh --test             # runs the unit tests first
+mac/PajamaBridge/build.sh --embed            # also puts dist/clusty-<v>-darwin-<arch> inside the app
+mac/PajamaBridge/build.sh --release --arch arm64   # DMG in dist/, never installs (docs/RELEASING.md)
+```
+
+Swift Package, no dependencies. The developer build is signed with the first "Apple Development" identity in the
+keychain (CLUSTY_SIGN_IDENTITY overrides), else ad-hoc. The release build uses the hardened runtime
+(`entitlements/`), Developer ID when the keychain has one, and notarizes the DMG when notary credentials are set.
+The mood images in `Sources/PajamaBridge/Resources` and the app icon
+(`Clusty.icns`, made with sips and iconutil at build time) come from `design/clusty`. One `swift build` at a time (no xcodebuild, so no build lock).
+Updates: no Sparkle yet. TODO with the plan in docs/RELEASING.md ("Updates").
+
+## What it does
+
+- Start runs the bridge from one of two places (Settings, "Bridge"):
+  - Built-in: `Contents/MacOS/clusty serve`, the standalone binary (bridge/scripts/build-binary.mjs). No node needed.
+    Automatic picks it whenever the app contains it.
+  - Repo checkout (developer): `node --disable-warning=ExperimentalWarning <repo>/bridge/src/cli.ts serve`.
+    Node comes from a login shell (`zsh -lc 'command -v node'`), else the newest `~/.nvm/versions/node/v24+`.
+  `defaults write com.lukashellesch.PajamaBridge bridgeSource repo` forces the checkout, `embedded` the binary,
+  `defaults delete com.lukashellesch.PajamaBridge bridgeSource` goes back to automatic.
+- First launch opens a permissions screen (also in the menu and Settings, "Permissions…"): Automation for iTerm2 and
+  Screen Recording, each with its state, an "Ask now" button and a button that opens the right System Settings pane.
+- If anything already listens on the bridge port (PAJAMA_PORT, then `~/.pajama/config.json`, then 7878),
+  it does not start and shows the pid. It never signals a process it did not start.
+- Stop and Quit send SIGINT (the bridge logs "shutting down"), SIGTERM after 5 s, SIGKILL after 10 s.
+- Closing the window keeps the app in the menu bar.
+- Island: a black shape at the top centre of the main screen, on every Space and over fullscreen apps.
+  On a notch MacBook it wraps the camera notch over the menu bar (left ear = a tiny Clusty with the current mood,
+  right ear = status dot). Without a notch it is a pill just under the menu bar (tiny Clusty, "Clusty", status dot).
+  Hover (0.25 s) or click opens it: Clusty's face as the state (calm = online, happy = phone connected,
+  thinking = starting, sleepy = stopped, angry = error, floating gently unless Reduce Motion is on), a title like
+  "Clusty is online" with the phone count under it, one Start or Stop button, the Claude account with 5h and 7d meters,
+  and a "Details" section (URL, port, uptime, Restart, Open window, the last 5 log lines), closed by default.
+  It closes when the pointer leaves.
+  It never takes focus and lets clicks through everywhere except over itself. It pulses when a device connects or
+  disconnects and when the bridge stops on its own.
+- Claude account of the focused tab: while iTerm2 is frontmost, once a second the app asks iTerm2 for the focused
+  session id (AppleScript, so macOS asks once to let "Clusty" control iTerm2) and matches it to a `claude`
+  process of this user by ITERM_SESSION_ID. CLAUDE_CONFIG_DIR picks the folder (none means ~/.claude), and only the
+  `oauthAccount` block of its .claude.json is read, never the Keychain, .credentials.json or a token.
+  The label comes from ~/.pajama/accounts.json, else the email before @. Each account gets a stable colour.
+  The right ear shows the account tag for 3 s after the focus changes, then the status dot. The open island shows
+  "label · plan" (never the email) and, when ~/.pajama/usage/<id>.json exists, 5h and 7d meters with the 5h reset time.
+- With the island on, the app opens without the full window. Opening the app again shows the window.
+- Menu bar dot: gray stopped, orange starting or a recent TLS client error, green listening, blue with a count
+  while devices are connected, red when the bridge exited on its own or could not start.
+- Settings: repo folder (default: the checkout the app was built from), open at login, start the bridge
+  when the app opens, show island (on), hide the Dock icon (on, the icon shows only while the full window is open).
+
+## Permissions
+
+The bridge runs as a child of this app, so macOS asks on behalf of "Clusty" for Automation (iTerm2)
+and, for `mac.screenshot`, Screen Recording. Ad-hoc signing changes with every build, so macOS may ask again after a rebuild.
+
+## Testing without the real bridge
+
+```sh
+PAJAMA_BRIDGE_COMMAND="$PWD/mac/PajamaBridge/scripts/fake-bridge.sh" PAJAMA_PORT=17878 \
+  "$HOME/Applications/Clusty.app/Contents/MacOS/PajamaBridge" -autoStart YES
+```
+
+The stand-in prints real bridge log lines and exits on SIGINT. Add `-islandPinned YES` to keep the island open, `-islandDetails YES` to open its Details, `-islandNoNotch YES` for the pill. `PAJAMA_FOCUS_SESSION=<iTerm2 session id>` follows that
+session without AppleScript, also while iTerm2 is in the background. `PAJAMA_HOME=<folder>` points accounts.json
+and usage files elsewhere. `defaults write com.lukashellesch.PajamaBridge bridgeCommand <path>`
+sets the same thing persistently (`defaults delete com.lukashellesch.PajamaBridge bridgeCommand` to undo).

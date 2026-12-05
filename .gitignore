@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.DS_Store
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+DerivedData/
+build/
+bridge/vendor/
+*.p8
+*.pem
+*.key
+.env
+.wrangler/
+.cloudflare/

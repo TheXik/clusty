@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- No cleartext anywhere. The bridge's self-signed certificate is trusted by its SHA-256 pin in code
+     (PinnedTls), never through this file or the system store. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

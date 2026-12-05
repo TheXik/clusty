@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://clusty.lukashellesch.com/sitemap.xml

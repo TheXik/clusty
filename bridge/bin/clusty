@@ -1,0 +1,14 @@
+#!/bin/sh
+# Thin launcher: runs the TypeScript CLI with Node's built-in type stripping.
+DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+# run, attach, ls, shims and doctor go to the light entry (no server imports): the agent shims
+# call `clusty run` on every start.
+# Without node, `clusty run -- <agent>` (the shim form) still starts the agent, just unwrapped.
+if [ "$1" = "run" ] && [ "$2" = "--" ] && ! command -v node >/dev/null 2>&1; then
+  shift 2
+  exec "$@"
+fi
+case "$1" in
+  run|attach|ls|shims|doctor) exec node --disable-sigusr1 --disable-warning=ExperimentalWarning "$DIR/src/pty/main.ts" "$@" ;;
+esac
+exec node --disable-sigusr1 --disable-warning=ExperimentalWarning "$DIR/src/cli.ts" "$@"

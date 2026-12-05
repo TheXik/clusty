@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en" data-type="software" data-radius="soft" data-buttons="pill" data-motion="on">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Clusty security: the threat model in plain words</title>
+<meta name="description" content="How Clusty protects your terminals: end to end encryption through the relay, pairing with a 6-digit code, Face ID approvals, and what it cannot protect against.">
+<meta name="page-type" content="software">
+<meta name="site-kind" content="software">
+<link rel="canonical" href="https://clusty.lukashellesch.com/security/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Clusty">
+<meta property="og:title" content="Clusty security: the threat model in plain words">
+<meta property="og:description" content="How Clusty protects your terminals: end to end encryption through the relay, pairing with a 6-digit code, Face ID approvals, and what it cannot protect against.">
+<meta property="og:url" content="https://clusty.lukashellesch.com/security/">
+<meta property="og:image" content="https://clusty.lukashellesch.com/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#070b14" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/css/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Clusty home"><img src="/assets/img/clusty-icon-96.webp" alt="" width="30" height="30">Clusty</a>
+    <ul class="nav__links">
+      <li><a href="/#features">Features</a></li>
+      <li><a href="/#pricing">Pricing</a></li>
+      <li><a href="/docs/">Docs</a></li>
+      <li><a href="/security/" aria-current="page">Security</a></li>
+    </ul>
+    <div class="nav__end">
+      <a class="btn btn--sm" href="/install/">Install Clusty</a>
+      <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Open menu"><svg class="i-menu" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg><svg class="i-close" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="menu-cta"><a class="btn" href="/install/">Install Clusty</a></div>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="page-hero">
+  <div class="wrap">
+    <div>
+      <h1>Clusty threat model</h1>
+      <p>Clusty can type into your terminals, so it has to be hard to misuse. Here is what it protects, what it cannot protect, and how.</p>
+    </div>
+    <img src="/assets/img/clusty-angry-360.webp" alt="Clusty as a storm cloud" width="360" height="338">
+  </div>
+</section>
+
+<section class="page-section">
+  <div class="wrap docs">
+    <nav class="toc" aria-label="On this page"><b>On this page</b><a href="#protects">What Clusty protects</a><a href="#pairing">Pairing and keys</a><a href="#relay">What the relay sees</a><a href="#approvals">Approvals</a><a href="#notifications">Notifications</a><a href="#preview">Localhost preview</a><a href="#limits">What Clusty cannot stop</a><a href="#lost">A lost phone</a><a href="#report">Reporting a problem</a></nav>
+    <article class="prose">
+
+      <h2 id="protects">What Clusty protects</h2>
+      <ul>
+        <li><b>Your terminal content</b> from the relay, the network and anyone between your phone and your computer.</li>
+        <li><b>Control of your terminals.</b> Only phones you paired can see or type into them.</li>
+        <li><b>Risky actions.</b> They need a fresh Face ID check on your iPhone, or your fingerprint or face unlock on Android, signed by a key that never leaves the phone.</li>
+      </ul>
+
+      <h2 id="pairing">Pairing and keys</h2>
+      <p>When you pair, the iPhone creates three separate keys in its Secure Enclave: one to sign in, one for approvals that need Face ID, and one for answers that come from your watch. The private halves cannot be copied off the phone.</p>
+      <p>On Android the keys live in the Android Keystore, in StrongBox when the phone has it, and approvals go through the system fingerprint or face prompt. Android has no watch app, so its third key never signs anything.</p>
+      <p>The QR code from <code>clusty pair</code> holds a one-time secret and the bridge's public key, or in Tailscale direct mode the fingerprint of the bridge's certificate. The phone then shows a 6-digit code that you type on the computer. Both sides derive that code from the keys and the secret, so if anyone changed a key on the way, the codes would not match and pairing stops.</p>
+      <p>Every later connection proves itself with a fresh signature. The bridge refuses anything that is not signed by a paired device, and devices that stay away for 30 days expire.</p>
+
+      <h2 id="relay">What the relay sees</h2>
+      <table>
+        <thead><tr><th>The relay can see</th><th>The relay cannot see or do</th></tr></thead>
+        <tbody>
+          <tr><td>That your phone and your computer are connected, and when</td><td>What is on your screen or in your scrollback</td></tr>
+          <tr><td>The IP addresses they connect from</td><td>What you type, say or approve</td></tr>
+          <tr><td>How many messages pass and how big they are</td><td>Type into your terminals or forge an approval</td></tr>
+        </tbody>
+      </table>
+      <p>This holds for the hosted relay and for a relay you run yourself. The hosted relay runs on Cloudflare Workers with Workers logs and log exports turned off. For each pairing it stores only what routing needs: key verifiers, push tokens and counters. A pairing that sits idle for 30 days expires there. In Tailscale direct mode there is no relay, and the bridge also checks that the phone belongs to your own Tailscale account.</p>
+
+      <h2 id="approvals">Approvals</h2>
+      <ul>
+        <li>Each approval is signed on the phone over the exact action. The bridge checks the signature, that it was used once, and that it has not expired.</li>
+        <li>Risky actions need the Face ID key. The watch key can approve only lower-risk actions, and the plain sign-in key can approve nothing.</li>
+        <li>Before a quick answer is typed, the bridge rereads the screen and checks that the same prompt is still there. If anything changed, nothing is typed.</li>
+        <li>From the watch only Yes and No are allowed. Options that widen permissions, such as "always allow", are never sent from there.</li>
+        <li>Reading your clipboard or screen from the phone needs Face ID every time.</li>
+      </ul>
+
+      <h2 id="notifications">Notifications</h2>
+      <p>Push messages use fixed words and a tab number only, such as "A terminal needs you, Tab 2". Tab titles can be set by any program running in the tab, and screen text can contain secrets, so neither is ever put into a notification.</p>
+
+      <h2 id="preview">Localhost preview</h2>
+      <p>Localhost preview works in Tailscale direct mode only for now. Opening a dev server on your phone uses a link that works once, within 60 seconds, for the device that asked for it. Ports that do not belong to a terminal tab, such as a database or a browser's debug port, need an extra confirmation. If a different program starts listening on the same port, the preview is cut.</p>
+
+      <h2 id="limits">What Clusty cannot stop</h2>
+      <ul>
+        <li><b>Malware on your computer.</b> A program that already runs as your user can do anything you can, with or without Clusty.</li>
+        <li><b>What you approve.</b> Clusty shows you the action and asks for Face ID. It cannot tell whether an agent's plan is a good idea.</li>
+        <li><b>Programs inside tmux.</b> On Linux, any program in a tmux pane can control the whole tmux server. That is how tmux works, so treat every pane as trusted as your own shell.</li>
+        <li><b>Lying tab titles.</b> Programs can rename their tab. The app shows titles but never makes a security decision from them.</li>
+        <li><b>A phone that is unlocked in someone else's hands.</b> Anything that does not need Face ID can be done from it until you remove it.</li>
+      </ul>
+
+      <h2 id="lost">A lost phone</h2>
+      <p>Remove it from your computer:</p>
+      <div class="code"><pre><code><span class="dim">$ </span>clusty devices rm &lt;id&gt;</code></pre></div>
+      <p>Or cut every device and stop the bridge:</p>
+      <div class="code"><pre><code><span class="dim">$ </span>clusty kill</code></pre></div>
+      <p>The bridge keeps an audit log of pairings, sign-ins, approvals, uploads and previews, with ids and reasons only, never tokens, secrets or screen content.</p>
+
+      <h2 id="report">Reporting a problem</h2>
+      <p>Found a security issue? Please email <a href="mailto:clusty@lukashellesch.com">the security inbox</a> with the steps to reproduce it, and give us a chance to fix it before you publish. Clusty is open source, so you can read the code that does everything described on this page.</p>
+
+    </article>
+  </div>
+</section>
+
+</main>
+
+<footer class="closing closing--lite">
+  <div class="wrap">
+    <div>
+      <div class="foot">
+        <div><a class="brand" href="/"><img src="/assets/img/clusty-icon-96.webp" alt="" width="30" height="30">Clusty</a><p>A phone and watch remote for the terminals and AI agents on your computer. Public beta.</p></div>
+        <div><h3>Product</h3><ul><li><a href="/install/">Install</a></li><li><a href="/#pricing">Pricing</a></li><li><a href="/docs/">Docs</a></li><li><a href="https://github.com/TheXik/clusty" rel="noopener">GitHub</a></li></ul></div>
+        <div><h3>Guides</h3><ul><li><a href="/docs/#pairing">Pairing</a></li><li><a href="/docs/#self-host">Self-hosting the relay</a></li><li><a href="/install/#troubleshooting">Troubleshooting</a></li><li><a href="mailto:clusty@lukashellesch.com">Support</a></li></ul></div>
+        <div><h3>Trust</h3><ul><li><a href="/security/">Security</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/terms/">Terms</a></li></ul></div>
+      </div>
+      <div class="legal"><span>© <span data-year>2026</span> Clusty</span><span>Product names and logos are trademarks of their owners.</span></div>
+    </div>
+  </div>
+</footer>
+
+<script src="/assets/js/config.js"></script>
+<script src="/assets/js/site.js"></script>
+</body>
+</html>

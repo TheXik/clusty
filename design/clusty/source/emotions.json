@@ -1,0 +1,142 @@
+[
+  {
+    "name": "Calm",
+    "node": "Cloud_Calm",
+    "tint": "White",
+    "col": 0,
+    "row": 0
+  },
+  {
+    "name": "Happy",
+    "node": "Cloud_Happy",
+    "tint": "White",
+    "col": 1,
+    "row": 0
+  },
+  {
+    "name": "Laughing",
+    "node": "Cloud_Laughing",
+    "tint": "White",
+    "col": 2,
+    "row": 0
+  },
+  {
+    "name": "Excited",
+    "node": "Cloud_Excited",
+    "tint": "White",
+    "col": 3,
+    "row": 0
+  },
+  {
+    "name": "Love",
+    "node": "Cloud_Love",
+    "tint": "Love",
+    "col": 4,
+    "row": 0
+  },
+  {
+    "name": "Wink",
+    "node": "Cloud_Wink",
+    "tint": "White",
+    "col": 0,
+    "row": 1
+  },
+  {
+    "name": "Cool",
+    "node": "Cloud_Cool",
+    "tint": "White",
+    "col": 1,
+    "row": 1
+  },
+  {
+    "name": "Suspicious",
+    "node": "Cloud_Suspicious",
+    "tint": "White",
+    "col": 2,
+    "row": 1
+  },
+  {
+    "name": "Confused",
+    "node": "Cloud_Confused",
+    "tint": "White",
+    "col": 3,
+    "row": 1
+  },
+  {
+    "name": "Thinking",
+    "node": "Cloud_Thinking",
+    "tint": "White",
+    "col": 4,
+    "row": 1
+  },
+  {
+    "name": "Surprised",
+    "node": "Cloud_Surprised",
+    "tint": "White",
+    "col": 0,
+    "row": 2
+  },
+  {
+    "name": "Scared",
+    "node": "Cloud_Scared",
+    "tint": "Pale",
+    "col": 1,
+    "row": 2
+  },
+  {
+    "name": "Embarrassed",
+    "node": "Cloud_Embarrassed",
+    "tint": "White",
+    "col": 2,
+    "row": 2
+  },
+  {
+    "name": "Sad",
+    "node": "Cloud_Sad",
+    "tint": "Pale",
+    "col": 3,
+    "row": 2
+  },
+  {
+    "name": "Crying",
+    "node": "Cloud_Crying",
+    "tint": "Pale",
+    "col": 4,
+    "row": 2
+  },
+  {
+    "name": "Disappointed",
+    "node": "Cloud_Disappointed",
+    "tint": "White",
+    "col": 0,
+    "row": 3
+  },
+  {
+    "name": "Angry",
+    "node": "Cloud_Angry",
+    "tint": "Storm",
+    "col": 1,
+    "row": 3
+  },
+  {
+    "name": "Furious",
+    "node": "Cloud_Furious",
+    "tint": "Furious",
+    "col": 2,
+    "row": 3
+  },
+  {
+    "name": "Disgusted",
+    "node": "Cloud_Disgusted",
+    "tint": "Sick",
+    "col": 3,
+    "row": 3
+  },
+  {
+    "name": "Sleepy",
+    "node": "Cloud_Sleepy",
+    "tint": "White",
+    "col": 4,
+    "row": 3
+  }
+]

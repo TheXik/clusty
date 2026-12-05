@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en" data-type="software" data-radius="soft" data-buttons="pill" data-motion="on">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Clusty: your terminals and AI agents on iPhone and Apple Watch</title>
+<meta name="description" content="Clusty is an iPhone, Apple Watch and Android remote for the terminals and AI coding agents on your computer. See every tab, get a push when an agent waits, approve with Face ID. Public beta, free and open source.">
+<meta name="page-type" content="software">
+<meta name="site-kind" content="software">
+<link rel="canonical" href="https://clusty.lukashellesch.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Clusty">
+<meta property="og:title" content="Clusty: your terminals and AI agents, in your pocket">
+<meta property="og:description" content="A phone and watch remote for Claude Code, Codex, Gemini CLI and every terminal tab on your computer. Public beta, free during the beta.">
+<meta property="og:url" content="https://clusty.lukashellesch.com/">
+<meta property="og:image" content="https://clusty.lukashellesch.com/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#4c8fe6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a1734" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/css/site.css">
+</head>
+<body>
+<!-- Deal: software. Hero: split, product UI on the brand sky. Nav nav-centre, footer footer-dark,
+     close close-word, rhythm surface-pairs, buttons pill, mark = Clusty app icon.
+     Moment: the how-it-works diagram, packets travel phone to relay to bridge. -->
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Clusty home"><img src="/assets/img/clusty-icon-96.webp" alt="" width="30" height="30">Clusty</a>
+    <ul class="nav__links">
+      <li><a href="/#features">Features</a></li>
+      <li><a href="/#pricing">Pricing</a></li>
+      <li><a href="/docs/">Docs</a></li>
+      <li><a href="/security/">Security</a></li>
+    </ul>
+    <div class="nav__end">
+      <a class="btn btn--sm" href="/install/">Install Clusty</a>
+      <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Open menu"><svg class="i-menu" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg><svg class="i-close" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="menu-cta"><a class="btn" href="/install/">Install Clusty</a></div>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="hero" id="top">
+  <div class="hero__sky" aria-hidden="true"><span style="width:420px;height:160px;left:-80px;top:22%"></span><span style="width:520px;height:200px;right:-120px;bottom:6%"></span></div>
+  <div class="wrap">
+    <div class="hero__text" data-enter>
+      <p><span class="badge badge--on hero__badge">Public beta</span></p>
+      <h1>Your terminals and AI agents, in your pocket.</h1>
+      <p class="hero__lead">Clusty is a remote for the terminals on your computer, on iPhone, Apple Watch and Android. See what every agent is doing, get a push when one needs you, and answer from wherever you are.</p>
+      <div class="hero__actions">
+        <a class="btn" href="/install/#quick-start">Start in 3 steps<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+        <a class="btn btn--ghost" href="https://github.com/TheXik/clusty" rel="noopener">View on GitHub</a>
+      </div>
+      <ul class="hero__facts">
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Free during the beta</li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Open source</li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Claude Code, Codex, Gemini CLI</li>
+        <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>End to end encrypted</li>
+      </ul>
+    </div>
+
+    <div class="hero__stage">
+      <img class="hero__cloud" src="/assets/img/clusty-calm.webp" alt="Clusty, a smiling white cloud" width="720" height="499" fetchpriority="high">
+      <div class="hero__phone">
+        <div class="phone" role="img" aria-label="The Clusty iPhone app listing five terminal tabs with their agent status">
+          <div class="phone__screen">
+            <span class="phone__island"></span>
+            <div class="phone__status"><span>9:41</span><svg viewBox="0 0 60 12" fill="currentColor" aria-hidden="true"><rect x="0" y="7" width="3" height="5" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/><rect x="34" y="1" width="22" height="10" rx="3" fill="none" stroke="currentColor"/><rect x="36" y="3" width="15" height="6" rx="1.5"/></svg></div>
+            <div class="app-top"><b>Terminals</b><small><span class="dot dot--on"></span>MacBook Pro, 5 tabs</small></div>
+            <div class="app-group">
+              <div class="app-group__name"><i style="background:#2f7cf6"></i>clusty</div>
+              <div class="app-row"><div><b>bridge</b><small>claude · ~/code/clusty/bridge</small></div><span class="chip chip--working">Working</span></div>
+              <div class="app-row"><div><b>ios</b><small>claude · ~/code/clusty/ios</small></div><span class="chip chip--waiting">Needs you</span></div>
+              <div class="app-row"><div><b>site</b><small>zsh · ~/code/clusty/site</small></div><span class="chip chip--idle">Idle</span></div>
+            </div>
+            <div class="app-group">
+              <div class="app-group__name"><i style="background:#1a9b62"></i>api</div>
+              <div class="app-row"><div><b>billing</b><small>codex · ~/code/api</small></div><span class="chip chip--done">Done</span></div>
+              <div class="app-row"><div><b>docs</b><small>gemini · ~/code/api/docs</small></div><span class="chip chip--working">Working</span></div>
+            </div>
+            <div class="app-tabbar" aria-hidden="true">
+              <span class="is-on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9l3 3-3 3M12 15h5"/></svg>Tabs</span>
+              <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Voice</span>
+              <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>Ports</span>
+              <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>Server</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="hero__watch">
+        <div class="watch" role="img" aria-label="Apple Watch asking whether Claude may run xcodebuild test, with Yes and No buttons">
+          <div class="watch__screen">
+            <small><span class="dot" style="background:#f5b544"></span>Tab 2 · ios</small>
+            <p>Claude wants to run a command</p>
+            <code>xcodebuild test</code>
+            <div class="watch__btns"><span>Yes</span><span>No</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="remote" style="--h: 1">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>Every tab on your computer, live on your phone.</h2>
+      <p>Clusty mirrors each terminal tab as it is. When Claude Code stops to ask, the same prompt shows on your phone with Yes and No buttons.</p>
+    </div>
+    <div class="showcase">
+      <div class="mac" role="img" aria-label="A terminal on the computer where Claude Code asks permission to run the iOS tests">
+        <div class="mac__bar"><i></i><i></i><i></i></div>
+        <div class="mac__tabs"><span>1 bridge</span><span class="is-on">2 ios</span><span>3 site</span><span>4 billing</span><span>5 docs</span></div>
+<div class="mac__body"><span class="dim">~/code/clusty/ios</span>
+<span class="acc">&gt;</span> run the ios tests and fix what fails
+
+<span class="acc">⏺</span> I'll run the test suite first, then look at any failures.
+
+<span class="acc">⏺</span> Bash(xcodebuild test -scheme Clusty)
+<span class="dialog-rule">────────────────────────────────────────────────────────────────────────────────────────────────</span> <b>Bash command</b>
+
+   xcodebuild test -scheme Clusty -destination 'platform=iOS Simulator,name=iPhone 17'
+   <span class="dim">Run the iOS unit tests</span>
+
+ Do you want to proceed?
+ <span class="sel">❯ 1. Yes</span>
+   2. Yes, and don't ask again for xcodebuild commands in ~/code/clusty
+   3. No, and tell Claude what to do differently <span class="dim">(esc)</span>
+</div>
+      </div>
+      <div class="phone term-phone" role="img" aria-label="The same prompt on the iPhone with Yes and No buttons, a key row and a message field">
+        <div class="phone__screen">
+          <span class="phone__island"></span>
+          <div class="phone__status"><span>9:41</span><svg viewBox="0 0 60 12" fill="currentColor" aria-hidden="true"><rect x="0" y="7" width="3" height="5" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/><rect x="34" y="1" width="22" height="10" rx="3" fill="none" stroke="currentColor"/><rect x="36" y="3" width="15" height="6" rx="1.5"/></svg></div>
+          <div class="term-head"><b>ios</b><span class="chip chip--waiting">Needs you</span></div>
+<div class="term-view"><span class="acc">⏺</span> Bash(xcodebuild test
+  -scheme Clusty)
+
+<b>Bash command</b>
+  xcodebuild test -scheme
+  Clusty -destination
+  'platform=iOS Simulator,
+  name=iPhone 17'
+  <span class="dim">Run the iOS unit tests</span>
+
+Do you want to proceed?
+<span class="sel">❯ 1. Yes</span>
+  2. Yes, and don't ask
+     again for xcodebuild
+  3. No, and tell Claude
+     what to do differently</div>
+          <div class="answer" aria-hidden="true"><span>Yes</span><span>No</span></div>
+          <div class="keys" aria-hidden="true"><span>esc</span><span>tab</span><span>^C</span><span>↑</span><span>↓</span></div>
+          <div class="compose" aria-hidden="true">Message Claude<i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/></svg></i></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="screen ground-surface" id="features" style="--h: 1">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>Answer your agents from anywhere.</h2>
+      <p>Clusty tells you the moment an agent stops to wait, and lets you reply without walking back to your desk.</p>
+    </div>
+    <div class="cards">
+      <article class="card" data-loop>
+        <div class="card__visual">
+          <div class="lock" aria-hidden="true">
+            <div class="lock__time">9:41</div>
+            <div class="notif notif--in"><img src="/assets/img/clusty-icon-96.webp" alt="" width="38" height="38"><div><b>A terminal needs you</b>Tab 2</div><small>now</small></div>
+            <div class="notif"><img src="/assets/img/clusty-icon-96.webp" alt="" width="38" height="38"><div><b>A task finished</b>Tab 4</div><small>2m ago</small></div>
+          </div>
+        </div>
+        <div class="card__body"><h3>Get a push when an agent waits</h3><p>Notifications name the tab number, never what is on screen. Tap one and that tab opens. On iPhone and Apple Watch for now.</p></div>
+      </article>
+      <article class="card">
+        <div class="card__visual">
+          <div class="sheet" aria-hidden="true">
+            <div class="sheet__title">Approve this command?<span class="badge badge--soon">Risky</span></div>
+            <code>git push --force origin main</code>
+            <div class="sheet__meta"><span>MacBook Pro</span><span>Tab 1 · bridge</span></div>
+            <div class="sheet__face"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1.5M15 9v1.5M12 9v4h-1M9.5 16c1.5 1 3.5 1 5 0"/></svg>Approve with Face ID</div>
+          </div>
+        </div>
+        <div class="card__body"><h3>Approve risky actions with Face ID</h3><p>Commands that can do damage need your face, not only a tap. The signing key stays in the iPhone's Secure Enclave. On Android it is your fingerprint or face unlock.</p></div>
+      </article>
+      <article class="card">
+        <div class="card__visual">
+          <div class="watch" aria-hidden="true">
+            <div class="watch__screen">
+              <small><span class="dot" style="background:#f5b544"></span>Tab 2 · ios</small>
+              <p>Claude wants to edit a file</p>
+              <code>Sources/Pairing.swift</code>
+              <div class="watch__btns"><span>Yes</span><span>No</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="card__body"><h3>Reply from Apple Watch</h3><p>Answer Yes or No to a waiting prompt from your wrist. Riskier requests go to your iPhone.</p></div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="screen ground-surface" id="more" style="--h: 1">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>Type, talk and open localhost on your phone.</h2>
+      <p>A key row for what terminals need, voice commands, and a browser for the dev servers running on your computer.</p>
+    </div>
+    <div class="cards">
+      <article class="card" data-loop>
+        <div class="card__visual">
+          <div class="voice" aria-hidden="true">
+            <div class="bubble">Run the tests again and fix what fails</div>
+            <div class="bubble bubble--in">Sent to Tab 2 · ios</div>
+            <div class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          </div>
+        </div>
+        <div class="card__body"><h3>Type or speak a command</h3><p>Esc, Tab, Ctrl-C and the arrow keys sit above the keyboard. Speech is turned into text on the device.</p></div>
+      </article>
+      <article class="card">
+        <div class="card__visual">
+          <div class="list" aria-hidden="true">
+            <div class="list__row"><span class="port"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18"/></svg></span><div><b>:5173</b><small>vite · site</small></div><em>Open</em></div>
+            <div class="list__row"><span class="port"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18"/></svg></span><div><b>:3000</b><small>next · dashboard</small></div><em>Open</em></div>
+            <div class="list__row"><span class="port"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18"/></svg></span><div><b>:8787</b><small>wrangler · api</small></div><em>Open</em></div>
+          </div>
+        </div>
+        <div class="card__body"><span class="badge badge--plan card__tag">Tailscale direct</span><h3>Preview localhost</h3><p>Open a dev server from any terminal tab on your phone, hot reload included, through a one-time link.</p></div>
+      </article>
+      <article class="card">
+        <div class="card__visual">
+          <div class="list" aria-hidden="true">
+            <div class="list__row"><span class="dot" style="background:var(--done)"></span><div><b>api</b><small>HTTPS check passing</small></div><small>1m</small></div>
+            <div class="list__row"><span class="dot" style="background:var(--error)"></span><div><b>worker</b><small>Queue check failing</small></div><small>1m</small></div>
+            <div class="list__row"><span class="dot" style="background:var(--done)"></span><div><b>box</b><small>Disk 71% used</small></div><small>1m</small></div>
+          </div>
+        </div>
+        <div class="card__body"><span class="badge badge--plan card__tag">Optional</span><h3>Check on your servers</h3><p>See failing health checks on your phone and watch, with a push when a service goes down.</p></div>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="how" style="--h: 1">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>How Clusty connects.</h2>
+      <p>A small bridge runs on your computer next to your terminals. Your phone reaches it through the hosted relay, with nothing to set up, or straight over Tailscale. Encrypted end to end either way.</p>
+    </div>
+    <div class="flow" data-loop>
+      <button class="pause" type="button" aria-label="Pause animation"><svg class="i-pause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg><svg class="i-play" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 5l12 7-12 7z"/></svg></button>
+      <svg class="flow--wide" viewBox="0 0 1100 300" role="img" aria-label="Diagram: your phone and Apple Watch connect through the encrypted hosted relay, or directly over Tailscale, to the bridge on your computer, which drives your terminal tabs">
+        <path id="w1" class="wire" d="M200 110 H420"/>
+        <path id="w2" class="wire" d="M640 110 H760"/>
+        <path id="w3" class="wire" d="M920 110 H960"/>
+        <path id="w4" class="wire wire--dash" d="M120 170 V240 Q120 256 136 256 H824 Q840 256 840 240 V170"/>
+        <g><rect class="node" x="40" y="50" width="160" height="120" rx="18"/><text x="120" y="100" text-anchor="middle" font-size="18" font-weight="600">Phone</text><text x="120" y="124" text-anchor="middle" class="sub">and Apple Watch</text><text x="120" y="146" text-anchor="middle" class="sub">holds the keys</text></g>
+        <g><rect class="node node--accent" x="420" y="50" width="220" height="120" rx="18"/><text x="530" y="100" text-anchor="middle" font-size="18" font-weight="600">Hosted relay</text><text x="530" y="124" text-anchor="middle" class="sub">forwards sealed messages</text><text x="530" y="146" text-anchor="middle" class="sub">cannot read them</text></g>
+        <g><rect class="node" x="760" y="50" width="160" height="120" rx="18"/><text x="840" y="100" text-anchor="middle" font-size="18" font-weight="600">Bridge</text><text x="840" y="124" text-anchor="middle" class="sub">on your computer</text><text x="840" y="146" text-anchor="middle" class="sub">holds the keys</text></g>
+        <g><rect class="node" x="960" y="40" width="120" height="44" rx="10"/><text x="1020" y="67" text-anchor="middle" font-size="14" font-family="var(--mono)">iTerm2 tabs</text><rect class="node" x="960" y="92" width="120" height="44" rx="10"/><text x="1020" y="119" text-anchor="middle" font-size="14">tmux panes</text><rect class="node" x="960" y="144" width="120" height="44" rx="10"/><text x="1020" y="171" text-anchor="middle" font-size="14">agents</text></g>
+        <text x="480" y="246" text-anchor="middle" class="sub">or direct over Tailscale, no relay</text>
+        <circle class="pulse" r="6"><animateMotion dur="2.6s" repeatCount="indefinite"><mpath href="#w1"/></animateMotion></circle>
+        <circle class="pulse" r="6"><animateMotion dur="1.6s" repeatCount="indefinite"><mpath href="#w2"/></animateMotion></circle>
+        <circle class="pulse pulse--back" r="6"><animateMotion dur="2.6s" repeatCount="indefinite" keyPoints="1;0" keyTimes="0;1" calcMode="linear"><mpath href="#w1"/></animateMotion></circle>
+        <circle class="pulse" r="5"><animateMotion dur="5s" repeatCount="indefinite"><mpath href="#w4"/></animateMotion></circle>
+      </svg>
+      <svg class="flow--narrow" viewBox="0 0 340 520" role="img" aria-label="Diagram: your phone and Apple Watch connect through the encrypted hosted relay, or directly over Tailscale, to the bridge on your computer, which drives your terminal tabs">
+        <path id="n1" class="wire" d="M150 104 V170"/>
+        <path id="n2" class="wire" d="M150 274 V330"/>
+        <path id="n3" class="wire wire--dash" d="M240 64 H300 Q316 64 316 80 V354 Q316 370 300 370 H240"/>
+        <path class="wire" d="M150 434 V450"/>
+        <g><rect class="node" x="60" y="20" width="180" height="84" rx="16"/><text x="150" y="56" text-anchor="middle" font-size="17" font-weight="600">Phone</text><text x="150" y="80" text-anchor="middle" class="sub">and Apple Watch</text></g>
+        <g><rect class="node node--accent" x="40" y="170" width="220" height="104" rx="16"/><text x="150" y="210" text-anchor="middle" font-size="17" font-weight="600">Hosted relay</text><text x="150" y="234" text-anchor="middle" class="sub">forwards sealed messages</text><text x="150" y="254" text-anchor="middle" class="sub">cannot read them</text></g>
+        <g><rect class="node" x="60" y="330" width="180" height="104" rx="16"/><text x="150" y="370" text-anchor="middle" font-size="17" font-weight="600">Bridge</text><text x="150" y="394" text-anchor="middle" class="sub">on your computer</text></g>
+        <g><rect class="node" x="40" y="450" width="220" height="50" rx="12"/><text x="150" y="481" text-anchor="middle" font-size="14">iTerm2 tabs, tmux panes</text></g>
+        <text x="300" y="220" text-anchor="middle" class="sub" transform="rotate(90 300 220)">Tailscale direct</text>
+        <circle class="pulse" r="6"><animateMotion dur="1.8s" repeatCount="indefinite"><mpath href="#n1"/></animateMotion></circle>
+        <circle class="pulse" r="6"><animateMotion dur="1.8s" repeatCount="indefinite"><mpath href="#n2"/></animateMotion></circle>
+      </svg>
+      <div class="flow__legend"><span><i></i>Hosted relay, no setup, free in the beta</span><span><i class="dash"></i>Tailscale direct, optional</span><span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Encrypted end to end on both paths</span></div>
+    </div>
+    <ol class="steps">
+      <li><b>Install the bridge</b><p>One <code>curl</code> line on macOS, Linux or Windows with WSL2.</p></li>
+      <li><b>Run <code>clusty serve</code></b><p>Keep it running. Then run <code>clusty pair</code> in a second terminal.</p></li>
+      <li><b>Scan the QR in the app</b><p>On iPhone through TestFlight, on Android from the beta APK.</p></li>
+      <li><b>Type the 6-digit code</b><p>Your phone shows it. Type it on your computer to finish.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="screen" id="works-with" style="--h: 1">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>Works with the agents and machines you have.</h2>
+      <p>Every terminal tab shows up live. Agents that report their state also get status chips and push notifications.</p>
+    </div>
+    <div class="grid2">
+      <div class="panel">
+        <h3>Agents</h3>
+        <ul class="rows">
+          <li><span class="ico"><span style="--m:url(/assets/icons/claude.svg);--c:#D97757"></span></span><div><b>Claude Code</b><small>Status, prompts, approvals and replies</small></div><span class="badge badge--on">Available</span></li>
+          <li><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 8l4 4-4 4M12 17h7"/></svg></span><div><b>Codex</b><small>Status and prompts through hooks</small></div><span class="badge badge--on">Available</span></li>
+          <li><span class="ico"><span style="--m:url(/assets/icons/googlegemini.svg);--c:#8E75B2"></span></span><div><b>Gemini CLI</b><small>Status and prompts through hooks</small></div><span class="badge badge--on">Available</span></li>
+          <li><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9l3 3-3 3M12 15h5"/></svg></span><div><b>Any CLI agent or shell</b><small>Live terminal, typing and keys</small></div><span class="badge badge--on">Available</span></li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>Platforms</h3>
+        <ul class="rows">
+          <li><span class="ico"><span style="--m:url(/assets/icons/apple.svg);--c:var(--ink)"></span></span><div><b>iPhone and Apple Watch</b><small>TestFlight beta, iOS 26 and watchOS 26 or later</small></div><span class="badge badge--on">Beta</span></li>
+          <li><span class="ico"><span style="--m:url(/assets/icons/android.svg);--c:#3DDC84"></span></span><div><b>Android</b><small>Beta APK, Android 9 or later. Google Play later</small></div><span class="badge badge--on">Beta</span></li>
+          <li><span class="ico"><span style="--m:url(/assets/icons/iterm2.svg);--c:var(--ink)"></span></span><div><b>macOS with iTerm2</b><small>Command line bridge, Apple silicon and Intel</small></div><span class="badge badge--on">Available</span></li>
+          <li><span class="ico"><span style="--m:url(/assets/icons/tmux.svg);--c:#1BB91F"></span></span><div><b>Linux with tmux</b><small>Sessions, windows and panes</small></div><span class="badge badge--on">Available</span></li>
+          <li><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 8l4 4-4 4M12 17h7"/></svg></span><div><b>Any terminal app</b><small><code>clusty run</code> wraps one command</small></div><span class="badge badge--on">Available</span></li>
+          <li><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/></svg></span><div><b>Windows</b><small>Through WSL2 today, native Windows later</small></div><span class="badge badge--on">WSL2 beta</span></li>
+          <li><span class="ico"><span style="--m:url(/assets/icons/apple.svg);--c:var(--ink)"></span></span><div><b>Clusty Mac app</b><small>Signed app with a floating window</small></div><span class="badge badge--soon">Coming soon</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="security" style="--h: 1">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>The relay never sees your terminal.</h2>
+      <p>Your phone and your computer agree on keys when you pair. After that, every message is sealed on one end and opened on the other.</p>
+    </div>
+    <div class="sec-grid">
+      <ul class="points">
+        <li><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></span><div><h3>End to end encryption</h3><p>Pairing uses a QR code plus a 6-digit code you type on your computer, so nobody in the middle can slip in a key.</p></div></li>
+        <li><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M9 9v1.5M15 9v1.5M12 9v4h-1M9.5 16c1.5 1 3.5 1 5 0"/></svg></span><div><h3>Face ID for risky approvals</h3><p>Each approval is signed by a key in the iPhone's Secure Enclave, or the Android Keystore. The bridge checks the signature before it acts.</p></div></li>
+        <li><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg></span><div><h3>Open source</h3><p>Read the code on GitHub before you trust it, or run the relay yourself. The relay is AGPL licensed.</p><p><a class="link" href="/security/">Read the threat model</a></p></div></li>
+      </ul>
+      <div class="seen">
+        <div class="seen__box"><header><span>What the relay sees</span><span class="badge badge--plan">Sealed</span></header><pre aria-label="Encrypted bytes">9f3a c1e0 77b2 04de 5a91 e8c3 2f6b d0a4 13c9 8e57 b6f2 4a0d e19b 73c5 0f8a 2d64 c7e1 59b3 a80f 3e26 91dc 4b7a f05e 18c2 6d93 e4a7 2b10 85fc 7c39 d16e 0a5b f8c4 3172 9ea6 4cd8 b02f 6e15 a3c7 58f9 1d4e c62a 97b0 3f81 e5d2 0c6b 7a94 d3e8 25f1 b74c 0e9a 61d5 c83f 4ab2 96e7 1f0c d528 7e43 b9a1 05cf 62e8 a17d 3b96 f4c0 8d25 1e7b c9a3 56f0 2d84</pre></div>
+        <div class="seen__box seen__box--plain"><header><span>What your phone sees</span><span class="badge badge--on">Opened</span></header><pre><span class="acc">⏺</span> Bash(xcodebuild test -scheme Clusty)
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No <span class="dim">(esc)</span></pre></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="screen" id="pricing" style="--h: 1">
+  <div class="wrap">
+    <div class="sec-head">
+      <h2>Free during the beta.</h2>
+      <p>Clusty is in public beta. Everything is free, the hosted relay included. There is nothing to buy and no card to enter.</p>
+    </div>
+    <div class="price-grid">
+      <div class="plan plan--cloud">
+        <div class="plan__head"><h3>Public beta</h3><span class="badge badge--on">Free</span></div>
+        <div class="plan__price"><b>$0</b><span>during the beta</span></div>
+        <p class="plan__note">Install, pair and go. No Tailscale and no VPN to set up.</p>
+        <ul>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Hosted relay, encrypted end to end</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>iPhone, Apple Watch and Android apps</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Push notifications on iPhone and Apple Watch</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Every feature, unlimited machines</li>
+        </ul>
+        <a class="btn" href="/install/#quick-start">Start in 3 steps</a>
+      </div>
+      <div class="plan">
+        <div class="plan__head"><h3>Open source</h3><span class="badge badge--plan">Yours to run</span></div>
+        <div class="plan__price"><b>$0</b><span>on your own setup</span></div>
+        <p class="plan__note">Read the code, connect over Tailscale, or host the relay yourself.</p>
+        <ul>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Tailscale direct, no relay in between</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Self-hosted relay, AGPL licensed</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Source and releases on GitHub</li>
+        </ul>
+        <a class="btn btn--ghost" href="https://github.com/TheXik/clusty" rel="noopener">View on GitHub</a>
+      </div>
+    </div>
+    <p class="fineprint">Beta software: expect rough edges, and please tell us about them at <a class="link" href="mailto:clusty@lukashellesch.com">clusty@lukashellesch.com</a>.</p>
+  </div>
+</section>
+
+<section class="screen" id="faq" style="--h: 1">
+  <div class="wrap">
+    <div class="faq">
+      <div class="faq__side">
+        <h2>Questions</h2>
+        <p class="muted">The docs cover setup, pairing and every option in detail.</p>
+        <p><a class="link" href="/docs/">Read the docs</a></p>
+        <img src="/assets/img/clusty-thinking-360.webp" alt="Clusty thinking" width="360" height="277">
+      </div>
+      <div>
+        <details><summary>Can the relay read my code or my terminal?</summary><p>No. Messages are encrypted on your phone and on your computer. The relay passes them along and sees only when your devices connect and how much data moves.</p></details>
+        <details><summary>Does Clusty cost anything?</summary><p>Not during the beta. The apps, the bridge and the hosted relay are free, and there is no payment of any kind in the product today.</p></details>
+        <details><summary>Do I need Tailscale?</summary><p>No. The app connects through the hosted relay by default, with no VPN to set up. If you already use Tailscale, <code>clusty pair --direct</code> pairs straight over it.</p></details>
+        <details><summary>Which agents work with Clusty?</summary><p>Anything that runs in a terminal tab shows up live. Claude Code, Codex and Gemini CLI also report their state, so Clusty can show status and push when one waits.</p></details>
+        <details><summary>What if someone takes my phone?</summary><p>Risky approvals need Face ID. You can remove a device from your computer at any time with <code>clusty devices rm</code>, or stop everything with <code>clusty kill</code>.</p></details>
+        <details><summary>Does my computer need to stay awake?</summary><p>On a Mac the bridge keeps the computer awake while your phone is connected. If the computer sleeps or goes offline, the app shows it as offline.</p></details>
+        <details><summary>Is there an Android app?</summary><p>Yes, as a beta APK you install from our GitHub releases. Push notifications are not in the Android beta yet. Google Play comes later.</p></details>
+        <details><summary>Does it work on Windows?</summary><p>Yes, in beta through WSL2: install Ubuntu in WSL and run the same install line inside it. Terminals that run inside WSL show up in the app. A native Windows version comes later.</p></details>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="closing">
+  <div class="wrap">
+    <div>
+      <div class="close__row">
+        <div>
+          <h2>Pair your phone with your computer.</h2>
+          <p>Free during the beta and open source. Pairing takes one QR code and one 6-digit code.</p>
+        </div>
+        <a class="btn" href="/install/#quick-start">Install Clusty<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+      </div>
+      <p class="close__word" aria-hidden="true"><img src="/assets/img/clusty-happy-360.webp" alt="" width="360" height="249">Clusty</p>
+    </div>
+    <div>
+      <div class="foot">
+        <div><a class="brand" href="/"><img src="/assets/img/clusty-icon-96.webp" alt="" width="30" height="30">Clusty</a><p>A phone and watch remote for the terminals and AI agents on your computer. Public beta.</p></div>
+        <div><h3>Product</h3><ul><li><a href="/install/">Install</a></li><li><a href="/#pricing">Pricing</a></li><li><a href="/docs/">Docs</a></li><li><a href="https://github.com/TheXik/clusty" rel="noopener">GitHub</a></li></ul></div>
+        <div><h3>Guides</h3><ul><li><a href="/docs/#pairing">Pairing</a></li><li><a href="/docs/#self-host">Self-hosting the relay</a></li><li><a href="/install/#troubleshooting">Troubleshooting</a></li><li><a href="mailto:clusty@lukashellesch.com">Support</a></li></ul></div>
+        <div><h3>Trust</h3><ul><li><a href="/security/">Security</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/terms/">Terms</a></li></ul></div>
+      </div>
+      <div class="legal"><span>© <span data-year>2026</span> Clusty</span><span>Product names and logos are trademarks of their owners.</span></div>
+    </div>
+  </div>
+</footer>
+
+<script src="/assets/js/config.js"></script>
+<script src="/assets/js/site.js"></script>
+</body>
+</html>

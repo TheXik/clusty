@@ -1,0 +1,23 @@
+{
+  "name": "clusty-relay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Relay-blind WebSocket relay and push worker for Clusty (Cloudflare Workers + Durable Objects)",
+  "workspaces": ["client"],
+  "scripts": {
+    "dev": "wrangler dev -c wrangler.jsonc -c push/wrangler.jsonc",
+    "test": "vitest run",
+    "test:client": "npm test -w client",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p client"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.10.3",
+    "@cloudflare/workers-types": "^5.20261202.1",
+    "@types/node": "^24.19.2",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.0",
+    "wrangler": "^4.171.0"
+  }
+}

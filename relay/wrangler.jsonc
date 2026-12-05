@@ -1,0 +1,28 @@
+// Clusty relay worker. Live at relay.clusty.lukashellesch.com (custom domain).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "clusty-relay",
+  "main": "src/relay/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "routes": [{ "pattern": "relay.clusty.lukashellesch.com", "custom_domain": true }],
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "RoomDO" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomDO"] }],
+  // Push credentials live only in the push worker, reached through this binding.
+  "services": [{ "binding": "PUSH", "service": "clusty-push" }],
+  "vars": {
+    "FRAMES_PER_SEC": "100",
+    "FRAMES_BURST": "300",
+    "BYTES_PER_DAY": "1073741824",
+    "IDLE_DAYS": "30",
+    "PUSH_PER_MIN": "6",
+    "PUSH_PER_DAY": "300"
+  },
+  // Relay-blind and log-free: no Workers Logs, no Logpush, no source maps upload.
+  "observability": { "enabled": false },
+  "logpush": false,
+  "upload_source_maps": false
+}

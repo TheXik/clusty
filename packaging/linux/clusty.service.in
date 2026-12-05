@@ -1,0 +1,21 @@
+# Clusty bridge as a systemd user service. Written by site/install.sh into ~/.config/systemd/user
+# (@BIN@ = ~/.local/bin/clusty) or shipped by the .deb in /usr/lib/systemd/user (@BIN@ = /usr/bin/clusty).
+# Enable for your user: systemctl --user enable --now clusty.service, then run `clusty pair`.
+# Logs: ~/.pajama/logs. Settings: ~/.pajama/config.json.
+[Unit]
+Description=Clusty bridge
+After=network-online.target clusty-tmux.service
+Wants=clusty-tmux.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=@BIN@ serve
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

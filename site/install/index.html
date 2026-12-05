@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en" data-type="software" data-radius="soft" data-buttons="pill" data-motion="on">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Install Clusty: quick start for computer and phone</title>
+<meta name="description" content="Install Clusty in 3 steps: one curl line on macOS, Linux or Windows with WSL2, the iPhone TestFlight beta or the Android APK, and one QR code to pair. Free during the beta.">
+<meta name="page-type" content="software">
+<meta name="site-kind" content="software">
+<link rel="canonical" href="https://clusty.lukashellesch.com/install/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Clusty">
+<meta property="og:title" content="Install Clusty: quick start for computer and phone">
+<meta property="og:description" content="Install Clusty in 3 steps: one curl line on macOS, Linux or Windows with WSL2, the iPhone TestFlight beta or the Android APK, and one QR code to pair. Free during the beta.">
+<meta property="og:url" content="https://clusty.lukashellesch.com/install/">
+<meta property="og:image" content="https://clusty.lukashellesch.com/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#070b14" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="preload" href="/assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/assets/css/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Clusty home"><img src="/assets/img/clusty-icon-96.webp" alt="" width="30" height="30">Clusty</a>
+    <ul class="nav__links">
+      <li><a href="/#features">Features</a></li>
+      <li><a href="/#pricing">Pricing</a></li>
+      <li><a href="/docs/">Docs</a></li>
+      <li><a href="/security/">Security</a></li>
+    </ul>
+    <div class="nav__end">
+      <a class="btn btn--sm" href="/install/">Install Clusty</a>
+      <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Open menu"><svg class="i-menu" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg><svg class="i-close" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div class="menu-cta"><a class="btn" href="/install/">Install Clusty</a></div>
+  </div>
+</header>
+
+<main id="main">
+
+<section class="page-hero page-hero--compact">
+  <div class="wrap">
+    <div>
+      <p><span class="badge badge--on">Public beta, free</span></p>
+      <h1>Install Clusty</h1>
+      <p>Three steps: put Clusty on your computer, get the app on your phone, and pair them with one QR code. Your terminal tabs show up in the app right after.</p>
+    </div>
+    <img src="/assets/img/clusty-happy-360.webp" alt="Clusty smiling" width="360" height="249">
+  </div>
+</section>
+
+<section class="page-section" id="quick-start">
+  <div class="wrap">
+    <h2 class="sr">Quick start</h2>
+    <ol class="quick">
+      <li class="quick__step">
+        <h3>Install Clusty on your computer</h3>
+        <div class="code"><pre><code><span class="dim">$ </span>curl -fsSL https://<span data-domain>clusty.lukashellesch.com</span>/install.sh | sh</code></pre></div>
+        <p>macOS and Linux. On Windows, run it inside WSL2. Linux and WSL need tmux too, see <a class="link" href="#linux">Linux</a> or <a class="link" href="#windows">Windows</a> below.</p>
+      </li>
+      <li class="quick__step">
+        <h3>Get the app on your phone</h3>
+        <div class="app-btns">
+          <a class="btn" data-testflight href="#iphone" hidden><span style="--m:url(/assets/icons/apple.svg)" class="btn__ico" aria-hidden="true"></span>Join the TestFlight beta</a>
+          <p class="pending" data-testflight-pending><b>iPhone and Apple Watch:</b> the TestFlight link is coming in a few hours. Check back here soon.</p>
+          <a class="btn btn--ghost" href="https://github.com/TheXik/clusty/releases/latest/download/clusty-android.apk"><span style="--m:url(/assets/icons/android.svg)" class="btn__ico" aria-hidden="true"></span>Download for Android</a>
+        </div>
+        <p>iPhone with iOS 26, the Apple Watch app comes with it. Android 9 or later, <a class="link" href="#android">how to install the APK</a>.</p>
+      </li>
+      <li class="quick__step">
+        <h3>Start Clusty and scan the QR</h3>
+        <div class="code"><pre><code><span class="dim">$ </span>clusty serve</code></pre></div>
+        <p>Keep it running. In a second terminal:</p>
+        <div class="code"><pre><code><span class="dim">$ </span>clusty pair</code></pre></div>
+        <p>Scan the QR code with the Clusty app, then type the 6-digit code your phone shows into the terminal.</p>
+      </li>
+    </ol>
+    <p class="fineprint">No account, no payment and no Tailscale needed. Your phone connects through the hosted relay, encrypted end to end.</p>
+  </div>
+</section>
+
+<section class="page-section page-section--next">
+  <div class="wrap install-grid">
+
+    <div class="install-block" id="platforms">
+      <h2>Step by step for your device</h2>
+      <p>Pick your computer or your phone. Each tab has every command you need.</p>
+      <div class="tabs">
+        <div class="tablist" role="tablist" aria-label="Your device">
+          <button role="tab" type="button" id="t-p-macos" data-key="macos" aria-controls="p-macos" aria-selected="true" tabindex="0">macOS</button>
+          <button role="tab" type="button" id="t-p-linux" data-key="linux" aria-controls="p-linux" aria-selected="false" tabindex="-1">Linux</button>
+          <button role="tab" type="button" id="t-p-windows" data-key="windows" aria-controls="p-windows" aria-selected="false" tabindex="-1">Windows <span class="badge badge--plan">WSL2</span></button>
+          <button role="tab" type="button" id="t-p-iphone" data-key="iphone" aria-controls="p-iphone" aria-selected="false" tabindex="-1">iPhone</button>
+          <button role="tab" type="button" id="t-p-android" data-key="android" aria-controls="p-android" aria-selected="false" tabindex="-1">Android</button>
+        </div>
+
+        <div class="tabpanel" role="tabpanel" id="p-macos" aria-labelledby="t-p-macos">
+          <ol class="how">
+            <li><div><h3>Install the bridge</h3><div class="code"><pre><code><span class="dim">$ </span>curl -fsSL https://<span data-domain>clusty.lukashellesch.com</span>/install.sh | sh</code></pre></div><p>Apple silicon and Intel. It puts <code>clusty</code> in <code>~/.local/bin</code> after checking its SHA-256, with no admin rights. If it says that folder is not on your PATH, add it the way it shows.</p></div></li>
+            <li><div><h3>Turn on the iTerm2 API</h3><p>In iTerm2 open Settings, then General, then Magic, and tick Enable Python API. Clusty reads and drives your tabs through it. The first time the bridge connects, macOS asks you once to allow it.</p></div></li>
+            <li><div><h3>Start the bridge</h3><div class="code"><pre><code><span class="dim">$ </span>clusty serve</code></pre></div><p>Keep this terminal open. To start Clusty at login instead, run <code>clusty install</code>. It writes a LaunchAgent and prints the command that loads it.</p></div></li>
+            <li><div><h3>Pair your phone</h3><div class="code"><pre><code><span class="dim">$ </span>clusty pair</code></pre></div><p>In a second terminal. Scan the QR with the app and type the 6-digit code the phone shows. More in <a class="link" href="#pair">Pairing</a>.</p></div></li>
+            <li><div><h3>Optional: status and other terminals</h3><div class="code"><pre><code><span class="dim">$ </span>clusty hooks install</code></pre></div><p>Status chips and pushes for Claude Code. Use <code>--provider codex</code> or <code>--provider gemini</code> for those. Not on iTerm2? <code>clusty shims install</code> makes claude, codex, gemini and other agents you start in any terminal show up in the app.</p></div></li>
+          </ol>
+          <div class="note">Coming later: Homebrew (<code>brew install thexik/tap/clusty</code>, <span class="badge badge--soon">Soon</span>) and the signed Clusty Mac app with its floating window. The command line bridge above works today.</div>
+        </div>
+
+        <div class="tabpanel" role="tabpanel" id="p-linux" aria-labelledby="t-p-linux" hidden>
+          <ol class="how">
+            <li><div><h3>Install tmux</h3><div class="code"><pre><code><span class="dim">$ </span>sudo apt install tmux</code></pre></div><p>Debian and Ubuntu. On other systems use your package manager. The bridge shows tmux sessions as groups and windows as tabs.</p></div></li>
+            <li><div><h3>Install the bridge</h3><div class="code"><pre><code><span class="dim">$ </span>curl -fsSL https://<span data-domain>clusty.lukashellesch.com</span>/install.sh | sh</code></pre></div><p>x86_64 and arm64, on glibc systems (not Alpine). It installs <code>clusty</code> to <code>~/.local/bin</code> and writes two systemd user units. It does not start them and never runs as root.</p></div></li>
+            <li><div><h3>Start Clusty as a service</h3><div class="code"><pre><code><span class="dim">$ </span>systemctl --user enable --now clusty-tmux.service clusty.service</code></pre></div><div class="code"><pre><code><span class="dim">$ </span>loginctl enable-linger "$USER"</code></pre></div><p>The second line keeps it running after you log out.</p></div></li>
+            <li><div><h3>Work inside Clusty's tmux</h3><div class="code"><pre><code><span class="dim">$ </span>tmux -L pajama attach</code></pre></div><p>Clusty runs its own tmux server, apart from your usual tmux, so your config is never touched. Every window you open there shows up in the app.</p></div></li>
+            <li><div><h3>Pair your phone</h3><div class="code"><pre><code><span class="dim">$ </span>clusty pair</code></pre></div><p>Scan the QR with the app and type the 6-digit code the phone shows.</p></div></li>
+          </ol>
+        </div>
+
+        <div class="tabpanel" role="tabpanel" id="p-windows" aria-labelledby="t-p-windows" hidden>
+          <div class="note">Windows works in beta through WSL2. Clusty runs inside Ubuntu on WSL and sees the terminals that run there. PowerShell and cmd tabs outside WSL do not show up. A native Windows version comes later.</div>
+          <ol class="how">
+            <li><div><h3>Install Ubuntu in WSL</h3><div class="code"><pre><code><span class="dim">PS&gt; </span>wsl --install -d Ubuntu</code></pre></div><p>In PowerShell as administrator. Restart if Windows asks, then open Ubuntu from the Start menu and create your Linux user.</p></div></li>
+            <li><div><h3>Install tmux and Clusty inside Ubuntu</h3><div class="code"><pre><code><span class="dim">$ </span>sudo apt update &amp;&amp; sudo apt install -y tmux</code></pre></div><div class="code"><pre><code><span class="dim">$ </span>curl -fsSL https://<span data-domain>clusty.lukashellesch.com</span>/install.sh | sh</code></pre></div></div></li>
+            <li><div><h3>Start Clusty</h3><div class="code"><pre><code><span class="dim">$ </span>systemctl --user enable --now clusty-tmux.service clusty.service</code></pre></div><p>If that says systemd is not running, start both by hand instead and keep this window open:</p><div class="code"><pre><code><span class="dim">$ </span>tmux -L pajama new-session -d -s main</code></pre></div><div class="code"><pre><code><span class="dim">$ </span>clusty serve</code></pre></div></div></li>
+            <li><div><h3>Work inside Clusty's tmux</h3><div class="code"><pre><code><span class="dim">$ </span>tmux -L pajama attach</code></pre></div><p>Run this in any Ubuntu tab. Windows there show up in the app.</p></div></li>
+            <li><div><h3>Pair your phone</h3><div class="code"><pre><code><span class="dim">$ </span>clusty pair</code></pre></div><p>In a second Ubuntu tab. Scan the QR with the app and type the 6-digit code the phone shows.</p></div></li>
+          </ol>
+        </div>
+
+        <div class="tabpanel" role="tabpanel" id="p-iphone" aria-labelledby="t-p-iphone" hidden>
+          <ol class="how">
+            <li><div><h3>Join the TestFlight beta</h3><div class="app-btns"><a class="btn" data-testflight href="#iphone" hidden>Join the TestFlight beta</a><p class="pending" data-testflight-pending>The TestFlight link is coming in a few hours. Check back here soon.</p></div><p>Open the link on your iPhone. It asks you to install Apple's TestFlight app first, then installs Clusty. Needs iOS 26 or later.</p></div></li>
+            <li><div><h3>Apple Watch</h3><p>The watch app comes with the iPhone app and needs watchOS 26 or later. If it does not appear on your watch, install it from the Watch app on your iPhone.</p></div></li>
+            <li><div><h3>Allow notifications</h3><p>The app asks once. Notifications say only which tab needs you, never what is on its screen.</p></div></li>
+            <li><div><h3>Scan the QR and confirm the code</h3><p>Run <code>clusty pair</code> on your computer and scan the QR in the app. Type the 6-digit code the iPhone shows into the terminal, then tap I typed it on my computer.</p></div></li>
+          </ol>
+        </div>
+
+        <div class="tabpanel" role="tabpanel" id="p-android" aria-labelledby="t-p-android" hidden>
+          <ol class="how">
+            <li><div><h3>Download the beta APK</h3><div class="app-btns"><a class="btn" href="https://github.com/TheXik/clusty/releases/latest/download/clusty-android.apk">Download clusty-android.apk</a></div><p>Android 9 or later. Open this page on your phone so the file lands there.</p></div></li>
+            <li><div><h3>Allow the install</h3><p>Open the downloaded file. Android asks whether your browser or file app may install apps: tap Settings, turn on Allow from this source, go back and tap Install.</p></div></li>
+            <li><div><h3>Scan the QR and confirm the code</h3><p>Run <code>clusty pair</code> on your computer and scan the QR in the app. Type the 6-digit code the phone shows into the terminal, then tap I typed it on my computer.</p></div></li>
+          </ol>
+          <div class="note">In the Android beta, approvals use your fingerprint or face unlock. Push notifications and a watch app are not there yet. Google Play comes later.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="install-block" id="pair">
+      <h2>Pairing</h2>
+      <p>Pairing creates the keys that let only your phone reach your terminals.</p>
+      <div class="tabpanel">
+        <div class="pair">
+          <ol class="how">
+            <li><div><h3>Run <code>clusty pair</code> on your computer</h3><div class="code"><pre><code><span class="dim">$ </span>clusty pair</code></pre></div><p><code>clusty serve</code> must be running. The QR code works once and expires after 5 minutes.</p></div></li>
+            <li><div><h3>Scan the QR code in the app</h3><p>Open Clusty on your phone and point the camera at the terminal. The QR is wiped from the screen as soon as the phone uses it.</p></div></li>
+            <li><div><h3>Type the 6-digit code</h3><p>Your phone shows a code such as <span class="mono">482 913</span>. The terminal asks: Type the 6-digit code shown on the phone. Type it there. Anything else refuses the pairing.</p></div></li>
+          </ol>
+          <div><svg class="qr" viewBox="0 0 29 29" role="img" aria-label="Example pairing QR code" shape-rendering="crispEdges"><rect width="29" height="29" fill="#fff"/><g fill="#0b1424">
+<path d="M0 0h7v7H0zM1 1v5h5V1zM2 2h3v3H2zM22 0h7v7h-7zM23 1v5h5V1zM24 2h3v3h-3zM0 22h7v7H0zM1 23v5h5v-5zM2 24h3v3H2z" fill-rule="evenodd"/>
+<path d="M9 0h1v1H9zM11 0h2v1h-2zM14 1h1v2h-1zM16 0h1v1h-1zM18 1h2v1h-2zM9 2h2v1H9zM12 3h1v1h-1zM17 3h2v1h-2zM10 4h1v2h-1zM13 5h3v1h-3zM19 5h1v1h-1zM9 6h1v1H9zM15 7h1v1h-1zM11 8h2v1h-2zM0 9h2v1H0zM4 9h3v1H4zM17 9h3v1h-3zM23 9h2v1h-2zM27 9h2v1h-2zM8 10h1v2H8zM13 10h2v1h-2zM20 10h1v1h-1zM2 11h2v1H2zM10 11h1v1h-1zM16 11h3v1h-3zM22 11h1v2h-1zM25 11h3v1h-3zM0 12h1v1H0zM5 12h2v1H5zM12 12h1v2h-1zM14 13h2v1h-2zM19 13h2v1h-2zM24 13h1v1h-1zM27 13h2v1h-2zM3 14h2v1H3zM9 14h2v1H9zM17 15h1v1h-1zM21 15h2v1h-2zM0 16h2v1H0zM6 16h3v1H6zM12 16h3v1h-3zM25 16h2v1h-2zM3 17h1v2H3zM10 17h1v1h-1zM19 17h1v2h-1zM14 18h2v1h-2zM22 18h3v1h-3zM28 18h1v1h-1zM0 19h1v1H0zM6 19h2v1H6zM9 20h2v1H9zM12 20h1v1h-1zM16 20h1v1h-1zM20 20h4v4h-4zM21 21v2h2v-2zM26 20h1v1h-1zM9 22h1v2H9zM11 23h3v1h-3zM15 22h2v1h-2zM25 23h2v1h-2zM10 25h1v1h-1zM13 25h2v1h-2zM17 24h1v2h-1zM19 25h2v1h-2zM24 25h1v2h-1zM27 25h2v1h-2zM8 27h2v1H8zM12 27h1v2h-1zM15 27h3v1h-3zM20 27h2v1h-2zM26 27h1v2h-1z" fill-rule="evenodd"/></g></svg></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="install-block" id="connect">
+      <h2>How your phone connects</h2>
+      <p>Both ways are encrypted end to end. The hosted relay is on by default.</p>
+      <div class="grid2">
+        <div class="panel"><h3>Hosted relay</h3><p class="muted">Nothing to set up and no VPN. Free during the beta. The relay passes sealed messages and cannot read them.</p><p class="spaced"><a class="link" href="/docs/#cloud">How the relay works</a></p></div>
+        <div class="panel"><h3>Tailscale direct or your own relay</h3><p class="muted">Already on Tailscale? Run <code>clusty pair --direct</code> to pair over your tailnet. Or run the open source relay on a server you control.</p><p class="spaced"><a class="link" href="/docs/#tailscale">Set up Tailscale direct</a></p></div>
+      </div>
+    </div>
+
+    <div class="install-block" id="troubleshooting">
+      <h2>Troubleshooting</h2>
+      <p>Start with <code>clusty doctor</code>. It checks the bridge, hooks and network and prints a fix for each problem.</p>
+      <div class="faq-list">
+        <details><summary><code>clusty: command not found</code></summary><p>The installer puts <code>clusty</code> in <code>~/.local/bin</code>. Add that folder to your PATH, for example with <code>echo 'export PATH="$HOME/.local/bin:$PATH"' &gt;&gt; ~/.profile</code>, then open a new terminal.</p></details>
+        <details><summary>No QR code shows up</summary><p>"The Clusty bridge is not running on this computer" means <code>clusty serve</code> is not running. Start it, keep it open, and run <code>clusty pair</code> again in a second terminal. On Linux check <code>systemctl --user status clusty.service</code>.</p><p>"No answer from the bridge" means an older bridge is still running. Stop it and start <code>clusty serve</code> again.</p><p>"The relay did not open the pairing room" means the computer could not reach the relay. Check the internet connection and try again.</p></details>
+        <details><summary>"Code does not match, pairing refused"</summary><p>Type the 6 digits exactly as the phone shows them. The code is on the phone, never on the computer. Then run <code>clusty pair</code> again: every QR works once.</p></details>
+        <details><summary>"Pairing expired"</summary><p>The QR is valid for 5 minutes. Run <code>clusty pair</code> again and scan the new one.</p></details>
+        <details><summary>No tabs show up on Linux or WSL</summary><p>Clusty sees only its own tmux server. Check that tmux is installed (<code>sudo apt install tmux</code>), start it with <code>systemctl --user restart clusty-tmux.service clusty.service</code>, and work inside <code>tmux -L pajama attach</code>. The service expects tmux at <code>/usr/bin/tmux</code>.</p></details>
+        <details><summary>No tabs show up on macOS</summary><p>Turn on Enable Python API in iTerm2 under Settings, General, Magic, and allow Clusty when macOS asks. In other terminal apps, run <code>clusty shims install</code> and start your agent again.</p></details>
+        <details><summary>Windows and WSL notes</summary><p>Only terminals inside WSL show up. If <code>systemctl --user</code> fails, systemd is off in your WSL: use the two manual commands from the Windows tab. When Windows sleeps or WSL shuts down, the app shows the computer as offline.</p></details>
+        <details><summary>Android blocks the install</summary><p>Allow installs from the browser or file app you used, as in the Android tab. If Google Play Protect warns about an app it does not know yet, open the warning's details to install anyway.</p></details>
+      </div>
+      <p class="spaced">Still stuck? Write to <a class="link" href="mailto:clusty@lukashellesch.com">clusty@lukashellesch.com</a> or open an issue on <a class="link" href="https://github.com/TheXik/clusty/issues" rel="noopener">GitHub</a>.</p>
+    </div>
+
+  </div>
+</section>
+
+</main>
+
+<footer class="closing closing--lite">
+  <div class="wrap">
+    <div>
+      <div class="foot">
+        <div><a class="brand" href="/"><img src="/assets/img/clusty-icon-96.webp" alt="" width="30" height="30">Clusty</a><p>A phone and watch remote for the terminals and AI agents on your computer. Public beta.</p></div>
+        <div><h3>Product</h3><ul><li><a href="/install/">Install</a></li><li><a href="/#pricing">Pricing</a></li><li><a href="/docs/">Docs</a></li><li><a href="https://github.com/TheXik/clusty" rel="noopener">GitHub</a></li></ul></div>
+        <div><h3>Guides</h3><ul><li><a href="/docs/#pairing">Pairing</a></li><li><a href="/docs/#self-host">Self-hosting the relay</a></li><li><a href="/install/#troubleshooting">Troubleshooting</a></li><li><a href="mailto:clusty@lukashellesch.com">Support</a></li></ul></div>
+        <div><h3>Trust</h3><ul><li><a href="/security/">Security</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/terms/">Terms</a></li></ul></div>
+      </div>
+      <div class="legal"><span>© <span data-year>2026</span> Clusty</span><span>Product names and logos are trademarks of their owners.</span></div>
+    </div>
+  </div>
+</footer>
+
+<script src="/assets/js/config.js"></script>
+<script src="/assets/js/site.js"></script>
+</body>
+</html>

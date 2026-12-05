@@ -1,0 +1,4 @@
+#!/bin/sh
+# Thin launcher: runs the TypeScript CLI with Node's built-in type stripping.
+DIR="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+exec node --disable-sigusr1 --disable-warning=ExperimentalWarning "$DIR/src/cli.ts" "$@"

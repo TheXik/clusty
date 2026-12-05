@@ -1,0 +1,18 @@
+{
+  "name": "@clusty/relay-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "description": "Clusty v2 client: Noise XK, framing, relay admission, push sealing. Runs on Node 24 and in Workers.",
+  "exports": { ".": "./src/index.ts" },
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@noble/ciphers": "^2.4.0",
+    "@noble/curves": "^2.4.0",
+    "@noble/hashes": "^2.4.0"
+  }
+}

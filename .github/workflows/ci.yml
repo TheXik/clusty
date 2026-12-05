@@ -1,0 +1,144 @@
+# Tests on every push and pull request. Nothing is built for release here (release.yml does that).
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: "24"
+  BUN_VERSION: "1.4.2"
+
+jobs:
+  bridge:
+    name: bridge (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: tmux and zsh (the tmux backend tests need them)
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update -q && sudo apt-get install -y -q tmux zsh; else brew install tmux; fi
+      - name: install bridge and agent
+        run: |
+          npm ci --prefix agent
+          npm ci --prefix bridge
+      - name: fetch iTerm2's api.proto (pinned sha256)
+        run: npm run fetch-proto --prefix bridge
+      - run: npm run typecheck --prefix bridge
+      - run: npm test --prefix bridge -- --test-timeout=120000
+
+  agent:
+    name: agent (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm ci --prefix agent
+      - run: npm run typecheck --prefix agent
+      - run: npm test --prefix agent
+
+  relay:
+    name: relay and relay/client (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm ci --prefix relay
+      - run: npm run typecheck --prefix relay
+      - name: relay workers (vitest in workerd)
+        run: npm test --prefix relay
+      - name: relay/client
+        run: npm run test:client --prefix relay
+
+  ios-protocol:
+    name: iOS protocol and relay vectors (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # The checks compile with -default-isolation, which needs the Swift 6.2 toolchain (Xcode 26).
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
+        with:
+          xcode-version: latest-stable
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: install bridge, agent and relay (the fixtures import their code)
+        run: |
+          npm ci --prefix agent
+          npm ci --prefix bridge
+          npm ci --omit=dev --prefix relay
+      - run: npm run fetch-proto --prefix bridge
+      - name: protocol checks (runs the relay vectors too)
+        run: bash ios/Tests/Protocol/run.sh
+
+  binary:
+    name: compiled clusty gate (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: linux-x64 }
+          - { os: macos-latest, target: darwin-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: |
+          npm ci --prefix agent
+          npm ci --prefix bridge
+          npm run fetch-proto --prefix bridge
+      - name: build the binary for this runner
+        working-directory: bridge
+        run: bun scripts/build-binary.mjs --version ci --target ${{ matrix.target }}
+      - name: smoke (version, doctor, exit code passthrough)
+        run: |
+          B="$PWD/dist/clusty-ci-${{ matrix.target }}"
+          HOME="$(mktemp -d)"
+          PAJAMA_HOME="$(mktemp -d)"
+          export HOME PAJAMA_HOME
+          "$B" --version
+          "$B" doctor || true
+          set +e; "$B" run -- sh -c 'exit 42' < /dev/null; code=$?; set -e
+          test "$code" = 42
+      - name: pty and relay end to end against the binary
+        working-directory: bridge
+        env:
+          CLUSTY_TEST_BIN: ${{ github.workspace }}/dist/clusty-ci-${{ matrix.target }}
+        run: node --test --test-timeout=120000 test/pty.test.ts test/binary-relay.test.ts

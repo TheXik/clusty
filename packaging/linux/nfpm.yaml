@@ -1,0 +1,37 @@
+# nfpm config template for the Clusty .deb: packaging/package.sh fills the @...@ fields per target.
+# @VERSION@, @ARCH@ (amd64 | arm64), @PKG_DIR@ (staged files), @MAINTAINER@.
+name: clusty
+arch: @ARCH@
+platform: linux
+version: "@VERSION@"
+version_schema: none
+section: devel
+priority: optional
+maintainer: "@MAINTAINER@"
+homepage: https://clusty.lukashellesch.com
+description: |
+  Clusty bridge: your terminals and coding agents on your phone.
+  One self-contained binary (no node needed). Pairs with the Clusty iPhone app
+  and shows your tmux sessions and wrapped agent CLIs on the phone.
+  Enable it per user: systemctl --user enable --now clusty-tmux.service clusty.service
+recommends:
+  - tmux
+contents:
+  - src: @PKG_DIR@/clusty
+    dst: /usr/bin/clusty
+    file_info:
+      mode: 0755
+  - src: @PKG_DIR@/clusty.service
+    dst: /usr/lib/systemd/user/clusty.service
+    file_info:
+      mode: 0644
+  - src: @PKG_DIR@/clusty-tmux.service
+    dst: /usr/lib/systemd/user/clusty-tmux.service
+    file_info:
+      mode: 0644
+  - src: @PKG_DIR@/README.txt
+    dst: /usr/share/doc/clusty/README.txt
+    file_info:
+      mode: 0644
+scripts:
+  postinstall: @PKG_DIR@/postinst

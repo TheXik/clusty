@@ -1,0 +1,76 @@
+[
+  {
+    "name": "snapshot",
+    "json": {
+      "t": "snapshot"
+    }
+  },
+  {
+    "name": "subscribe",
+    "json": {
+      "t": "subscribe",
+      "sessionId": "s1"
+    }
+  },
+  {
+    "name": "input",
+    "json": {
+      "t": "input",
+      "sessionId": "s1",
+      "text": "npm test"
+    }
+  },
+  {
+    "name": "key",
+    "json": {
+      "t": "key",
+      "sessionId": "s1",
+      "key": "shift-tab"
+    }
+  },
+  {
+    "name": "tab.create claude",
+    "json": {
+      "t": "tab.create",
+      "id": "r2",
+      "claude": true,
+      "groupId": "g1"
+    }
+  },
+  {
+    "name": "tab.close",
+    "json": {
+      "t": "tab.close",
+      "id": "r3",
+      "tabId": "t3"
+    }
+  },
+  {
+    "name": "claude.start",
+    "json": {
+      "t": "claude.start",
+      "id": "r4",
+      "sessionId": "s3"
+    }
+  },
+  {
+    "name": "agent.approve",
+    "json": {
+      "t": "agent.approve",
+      "id": "r5",
+      "approvalId": "ap_fixture_1",
+      "allow": true,
+      "sig": "MEUCIQ",
+      "key": "approval"
+    }
+  },
+  {
+    "name": "auth",
+    "json": {
+      "t": "auth",
+      "id": "auth",
+      "deviceId": "dev_7f3a9c21",
+      "sig": "MEUCIQ"
+    }
+  }
+]

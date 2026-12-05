@@ -1,0 +1,265 @@
+name: Pajama
+options:
+  bundleIdPrefix: com.lukashellesch
+  deploymentTarget:
+    iOS: "26.0"
+    watchOS: "26.0"
+  developmentLanguage: en
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+settings:
+  base:
+    DEVELOPMENT_TEAM: Y2JC2VK9VP
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "202612051300"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
+packages:
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm
+    # Exact pin: the package ships a build-tool plugin, so updates are reviewed by hand.
+    exactVersion: "1.99.3"
+  # On-device speech-to-text for watch clips and the mic button (Pajama/Voice), picked by the bake-off.
+  # The model itself is downloaded at a pinned revision and SHA-256 checked (Voice/WhisperManifest.swift).
+  # No plugins, one dependency (swift-argument-parser, CLI only).
+  WhisperKit:
+    url: https://github.com/argmaxinc/WhisperKit
+    exactVersion: "1.1.1"
+targets:
+  Pajama:
+    type: application
+    platform: iOS
+    sources:
+      - path: Pajama
+        excludes:
+          - "WatchRelay/README.md"
+      # STT bench clips (Debug only, removed from Release by EXCLUDED_SOURCE_FILE_NAMES below).
+      - path: PajamaBench/Clips
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: SwiftTerm
+      - package: WhisperKit
+        product: WhisperKit
+      - target: PajamaWatch
+      - target: PajamaWidgets
+      - target: PajamaNotifications
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lukashellesch.pajama
+        PRODUCT_NAME: Pajama
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: Pajama/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Pajama/Pajama.entitlements
+      configs:
+        Release:
+          EXCLUDED_SOURCE_FILE_NAMES: Clips
+    info:
+      path: Pajama/Info.plist
+      properties:
+        CFBundleDisplayName: Clusty
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIUserInterfaceStyle: Dark
+        ITSAppUsesNonExemptEncryption: false
+        # Working, waiting and done counts on the lock screen, updated by the bridge over APNs.
+        NSSupportsLiveActivities: true
+        # Dev-server previews are plain HTTP to the computer's 100.x tailnet IP (WireGuard encrypts it).
+        # Only local networking is exempt. No arbitrary loads, no domain exceptions.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          # The bridge uses a self-signed cert that BridgeClient pins by SHA-256 from the QR.
+          # ATS rejects self-signed certs before the pinning delegate runs, so loosen trust for
+          # Tailscale MagicDNS names (any tailnet). The pin still has to match exactly.
+          NSExceptionDomains:
+            ts.net:
+              NSIncludesSubdomains: true
+              NSExceptionAllowsInsecureHTTPLoads: true
+        NSLocalNetworkUsageDescription: Clusty connects to the bridge on your computer over your network.
+        NSCameraUsageDescription: Clusty scans the pairing QR code from your computer and takes photos and videos you send to a terminal.
+        NSFaceIDUsageDescription: Clusty uses Face ID to unlock the key that signs in to your computer.
+        NSMicrophoneUsageDescription: Clusty listens when you dictate or talk to the assistant on your computer.
+        NSSpeechRecognitionUsageDescription: Clusty turns what you say on your iPhone or Apple Watch into text. If you allow it, your computer sends the recording to OpenAI for that, otherwise this iPhone does it.
+        NSPhotoLibraryUsageDescription: Clusty attaches photos and videos you pick to a terminal on your computer.
+        # Keychain group shared with PajamaNotifications: relay push keys only (RelayPushKeyStore).
+        ClustyKeychainGroup: $(AppIdentifierPrefix)com.lukashellesch.pajama.shared
+  PajamaWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: PajamaWidgets
+      # ActivityAttributes shared with the app. One file, two targets.
+      - path: Pajama/LiveActivity/PajamaActivityAttributes.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lukashellesch.pajama.widgets
+        PRODUCT_NAME: PajamaWidgets
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: PajamaWidgets/Info.plist
+        SKIP_INSTALL: YES
+    info:
+      path: PajamaWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Clusty
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  # Opens relay (v2) pushes: decrypts the ciphertext with the room's pushEncKey from the shared Keychain
+  # group and replaces the generic alert text (docs/relay-protocol.md section 11).
+  PajamaNotifications:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: PajamaNotifications
+      # The push crypto, shared with the app. Self-contained files, CryptoKit only.
+      - path: Pajama/Relay/RelayBytes.swift
+      - path: Pajama/Relay/Noise.swift
+      - path: Pajama/Relay/RelayPush.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lukashellesch.pajama.notifications
+        PRODUCT_NAME: PajamaNotifications
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: PajamaNotifications/Info.plist
+        SKIP_INSTALL: YES
+        # UNNotificationServiceExtension callbacks are nonisolated.
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+    entitlements:
+      path: PajamaNotifications/PajamaNotifications.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.lukashellesch.pajama.shared
+    info:
+      path: PajamaNotifications/Info.plist
+      properties:
+        CFBundleDisplayName: Clusty
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ClustyKeychainGroup: $(AppIdentifierPrefix)com.lukashellesch.pajama.shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+  PajamaWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: PajamaWatch
+        excludes:
+          - "Widgets/**"
+          - "Tests/**"
+      # Wire format shared with the phone-side relay. One file, two targets.
+      - path: Pajama/WatchRelay/WatchWire.swift
+    dependencies:
+      - target: PajamaWatchWidgets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lukashellesch.pajama.watchkitapp
+        PRODUCT_NAME: PajamaWatch
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: PajamaWatch/Info.plist
+        SKIP_INSTALL: YES
+    entitlements:
+      path: PajamaWatch/PajamaWatch.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.lukashellesch.pajama
+    info:
+      path: PajamaWatch/Info.plist
+      properties:
+        CFBundleDisplayName: Clusty
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: com.lukashellesch.pajama
+        NSMicrophoneUsageDescription: Clusty records your voice to talk to the agent on your Mac.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.lukashellesch.pajama.watchkitapp
+            CFBundleURLSchemes:
+              - pajama-watch
+  PajamaWatchWidgets:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - path: PajamaWatch/Widgets
+      - path: Pajama/WatchRelay/WatchWire.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lukashellesch.pajama.watchkitapp.widgets
+        PRODUCT_NAME: PajamaWatchWidgets
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_FILE: PajamaWatch/Widgets/Info.plist
+        SKIP_INSTALL: YES
+    entitlements:
+      path: PajamaWatch/Widgets/PajamaWatchWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.lukashellesch.pajama
+    info:
+      path: PajamaWatch/Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Clusty
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  # Real taps on the simulator against MockBridge (`-mock -machines 2`). Run: xcodebuild test -scheme PajamaUITests.
+  PajamaUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Tests/UI
+    dependencies:
+      - target: Pajama
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.lukashellesch.pajama.uitests
+        TEST_TARGET_NAME: Pajama
+        TARGETED_DEVICE_FAMILY: "1"
+        GENERATE_INFOPLIST_FILE: YES
+        # XCTestCase overrides are nonisolated: no app-wide MainActor default, Swift 5 checking here.
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+        SWIFT_VERSION: "5.0"
+schemes:
+  PajamaUITests:
+    build:
+      targets:
+        PajamaUITests: [test]
+    test:
+      config: Debug
+      targets:
+        - PajamaUITests
+  Pajama:
+    build:
+      targets:
+        Pajama: all
+    run:
+      config: Debug
+      commandLineArguments:
+        "-mock": false
+  PajamaWatch:
+    build:
+      targets:
+        PajamaWatch: all
+    run:
+      config: Debug

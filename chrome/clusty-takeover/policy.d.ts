@@ -1,0 +1,21 @@
+// Types for policy.js, so the bridge (TypeScript) imports the extension's own rules.
+export declare const ALLOWED_METHODS: readonly string[];
+export declare const INPUT_METHODS: readonly ["Input.dispatchMouseEvent", "Input.dispatchKeyEvent", "Input.insertText", "Input.imeSetComposition"];
+export declare const MAX_TEXT: number;
+export declare const REASONS: readonly ["sign_in", "captcha", "two_factor", "other"];
+export declare const FOCUS_KINDS: readonly ["none", "text", "password", "otp"];
+export declare const ISOLATED_WORLD: string;
+export declare const FOCUS_PROBE: string;
+export declare const KEYS: Readonly<Record<"Backspace" | "Enter" | "Tab" | "Escape" | "ArrowLeft" | "ArrowUp" | "ArrowRight" | "ArrowDown", { key: string; code: string; vk: number; text?: string }>>;
+export declare function cdpAllowed(method: string, params: unknown): boolean;
+export declare function inputAllowed(method: string, params: unknown): boolean;
+export declare function originOf(url: unknown): string | null;
+export declare function registrableDomain(host: string): string | null;
+export declare function siteLabel(origin: unknown): string | null;
+export declare function siteOf(origin: unknown): string | null;
+export declare function sameSite(a: unknown, b: unknown): boolean;
+export declare function allowedOrigins(origin: unknown, extra: unknown): string[];
+export declare function takeoverMessage(id: string, origin: string, tabId: number, expiresAt: number, shared: boolean): string;
+export declare const MAX_OFFER_MS: number;
+export declare function derToP1363(der: Uint8Array): Uint8Array | null;
+export declare function verifyTakeoverSig(keysB64: string[], message: string, sigB64: unknown, subtle?: SubtleCrypto): Promise<boolean>;

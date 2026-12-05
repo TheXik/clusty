@@ -1,0 +1,41 @@
+{
+  "name": "pajama-bridge",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Mac bridge between iTerm2 and the Pajama iPhone app",
+  "engines": {
+    "node": ">=24"
+  },
+  "bin": {
+    "clusty": "./bin/clusty",
+    "pajama": "./bin/pajama"
+  },
+  "scripts": {
+    "fetch-proto": "sh scripts/fetch-proto.sh",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "e2e": "node scripts/e2e.ts",
+    "build:binary": "bun scripts/build-binary.mjs",
+    "serve": "node src/cli.ts serve",
+    "pair": "node src/cli.ts pair",
+    "postinstall": "node scripts/link-relay-deps.mjs"
+  },
+  "dependencies": {
+    "@noble/ciphers": "^2.4.0",
+    "@noble/curves": "^2.4.0",
+    "@noble/hashes": "^2.4.0",
+    "@xterm/headless": "^6.0.0",
+    "node-pty": "1.2.0-beta.19",
+    "protobufjs": "^7.6.6",
+    "qrcode": "^1.5.4",
+    "ws": "^8.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.2",
+    "@types/qrcode": "^1.5.6",
+    "@types/ws": "^8.18.2",
+    "typescript": "^5.9.3"
+  },
+  "license": "AGPL-3.0-only"
+}
