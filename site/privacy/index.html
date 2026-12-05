@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Clusty privacy policy (draft)</title>
-<meta name="description" content="Draft privacy policy for Clusty. Terminal content is encrypted end to end and never stored.">
+<title>Clusty privacy policy</title>
+<meta name="description" content="How the Clusty beta handles data: no accounts, no analytics, terminal content encrypted end to end and never stored.">
 <meta name="page-type" content="software">
 <meta name="site-kind" content="software">
 <link rel="canonical" href="https://clusty.lukashellesch.com/privacy/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Clusty">
-<meta property="og:title" content="Clusty privacy policy (draft)">
-<meta property="og:description" content="Draft privacy policy for Clusty. Terminal content is encrypted end to end and never stored.">
+<meta property="og:title" content="Clusty privacy policy">
+<meta property="og:description" content="How the Clusty beta handles data: no accounts, no analytics, terminal content encrypted end to end and never stored.">
 <meta property="og:url" content="https://clusty.lukashellesch.com/privacy/">
 <meta property="og:image" content="https://clusty.lukashellesch.com/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
@@ -47,54 +47,61 @@
 <section class="page-hero">
   <div class="wrap">
     <div>
-      <div class="draft-banner" role="note"><b>Draft, not yet reviewed.</b> This text has not been checked by a lawyer and is not in force. Words in square brackets are still to be filled in.</div>
       <h1>Privacy policy</h1>
-      <p>What Clusty collects, why, and what you can ask us to do with it.</p>
+      <p>What the Clusty beta stores, where, and for how long. Effective 5 December 2026.</p>
     </div>
   </div>
 </section>
 <section class="page-section">
   <div class="wrap">
     <article class="prose">
-      <h2 id="who">Who is responsible</h2>
-      <p>The controller of your personal data is [Legal name], a sole trader (OSVČ) registered in the Czech Republic, IČO [IČO], with its address at [Address] ("we"). Contact: <a href="mailto:clusty@lukashellesch.com">clusty@lukashellesch.com</a>.</p>
+      <h2 id="who">Who runs Clusty</h2>
+      <p>Clusty is run by Lukáš Hellesch. For anything about your data, write to <a href="mailto:clusty@lukashellesch.com">clusty@lukashellesch.com</a>.</p>
 
       <h2 id="short">The short version</h2>
       <ul>
-        <li>Clusty is in a free public beta. There are no accounts and no payments, so we hold no names, card details or billing records.</li>
-        <li>Your terminal content is encrypted end to end. We cannot read it, so we do not store it.</li>
-        <li>If you connect over Tailscale direct mode or your own relay, nothing from the app or the bridge reaches us.</li>
-        <li>This website sets no cookies and loads no trackers or analytics.</li>
+        <li>There are no accounts, no payments and no analytics. This website sets no cookies and loads no trackers.</li>
+        <li>What you see, type, say and approve is encrypted end to end between your phone and your computer. The relay cannot read it and does not store it.</li>
+        <li>The hosted relay keeps only what it needs to route messages: key verifiers, push tokens and counters.</li>
+        <li>In Tailscale direct mode, or with a relay you run yourself, nothing from the app or the bridge reaches us.</li>
       </ul>
 
-      <h2 id="data">What we process</h2>
+      <h2 id="data">What the hosted relay stores</h2>
+      <p>Every pairing gets a room on the relay. A room holds:</p>
       <table>
-        <thead><tr><th>Data</th><th>When</th><th>Why</th><th>Legal basis</th></tr></thead>
+        <thead><tr><th>Data</th><th>Why</th></tr></thead>
         <tbody>
-          <tr><td>Pairing records: random room ids, key verifiers and message counters</td><td>Hosted relay</td><td>To route sealed messages between your devices and enforce usage limits</td><td>Contract, Art. 6(1)(b) GDPR</td></tr>
-          <tr><td>Push notification tokens of your iPhone and Apple Watch</td><td>Hosted relay, when notifications are on</td><td>To deliver notifications</td><td>Contract, Art. 6(1)(b) GDPR</td></tr>
-          <tr><td>Connection metadata: IP addresses, times, message counts and sizes</td><td>Hosted relay</td><td>To run the relay, prevent abuse and fix faults</td><td>Legitimate interest, Art. 6(1)(f) GDPR</td></tr>
-          <tr><td>Emails you send us</td><td>Support</td><td>To answer you</td><td>Contract or legitimate interest</td></tr>
+          <tr><td>A random room id and key verifiers for the bridge and the paired phone. Verifiers prove a key without revealing it.</td><td>So only your devices can join the room</td></tr>
+          <tr><td>While you pair: a one-time pairing verifier and its expiry time</td><td>To finish the pairing, then it is cleared</td></tr>
+          <tr><td>When the room was created and last used, and how many bytes passed today</td><td>To expire idle rooms and keep usage limits fair</td></tr>
+          <tr><td>Push tokens of your iPhone and Apple Watch, when notifications are on</td><td>To deliver notifications</td></tr>
+          <tr><td>The times of pushes sent in the last 24 hours</td><td>To limit how many pushes a room can send</td></tr>
         </tbody>
       </table>
-      <p>We do not process the content of your terminals, your keystrokes, your voice or your approvals. Speech is turned into text on your device. The relay has its logs turned off: IP addresses pass through Cloudflare's network to deliver the traffic, and the relay does not store them.</p>
+      <p>The relay does not store message content, IP addresses or logs. Its Workers logs and log exports are turned off. Your devices' IP addresses pass through Cloudflare's network to deliver the traffic. Notifications reach Apple with the fixed text "New activity" and a sealed payload that only your phone can open.</p>
 
       <h2 id="processors">Who else handles data</h2>
       <ul>
-        <li>Cloudflare, which runs the hosted relay and serves this website.</li>
-        <li>Apple Push Notification service, which delivers notifications. Notifications carry only fixed words and a tab number.</li>
-        <li>Apple TestFlight, which distributes the iPhone beta under Apple's own terms and privacy policy.</li>
-        <li>GitHub, which hosts the source code and the downloads, including the Android APK, under GitHub's own privacy statement.</li>
+        <li><b>Cloudflare</b> runs the hosted relay and serves this website.</li>
+        <li><b>Apple</b> delivers notifications through the Apple Push Notification service and distributes the iPhone beta through TestFlight, under Apple's own privacy policy.</li>
+        <li><b>GitHub</b> hosts the source code and the downloads, including the bridge, the Android APK and the Mac app, under GitHub's own privacy statement.</li>
+        <li><b>AI providers you choose.</b> The agents you run, such as Claude Code, Codex and Gemini CLI, talk to Anthropic, OpenAI or Google with your own accounts and keys, straight from your computer. The optional voice assistant uses your own OpenAI key stored on your computer. That traffic does not go through us.</li>
       </ul>
 
-      <h2 id="retention">How long we keep it</h2>
-      <p>Pairing records and push tokens: until you remove the device with <code>clusty devices rm</code> or <code>clusty kill</code>, or until the pairing sits idle for 30 days. Emails: [Retention period].</p>
+      <h2 id="retention">How long it is kept</h2>
+      <ul>
+        <li>A room that sees no activity for 30 days is deleted with everything in it.</li>
+        <li>Removing a device with <code>clusty devices rm</code> deletes its room on the relay. <code>clusty kill</code> does the same for every device. If the relay cannot be reached at that moment, the room goes after 30 idle days.</li>
+        <li>A pairing that is never finished is deleted when its QR code expires.</li>
+        <li>Push send times are deleted after 24 hours. Push tokens that Apple reports as no longer valid are deleted right away.</li>
+        <li>Emails you send us stay in our mailbox until you ask us to delete them or they are no longer needed to help you.</li>
+      </ul>
 
       <h2 id="rights">Your rights</h2>
-      <p>Under the GDPR you can ask for access to your data, correction, deletion, restriction, a copy in a portable format, and you can object to processing based on legitimate interest. Write to <a href="mailto:clusty@lukashellesch.com">clusty@lukashellesch.com</a>. You can also complain to the Czech data protection authority, the Úřad pro ochranu osobních údajů.</p>
+      <p>You can ask for access to your data, a copy, correction or deletion, and you can object to how it is used. Because there are no accounts, the quickest way to delete relay data is to remove your devices with <code>clusty devices rm</code> or <code>clusty kill</code>. For anything else write to <a href="mailto:clusty@lukashellesch.com">clusty@lukashellesch.com</a>. You can also complain to the data protection authority where you live or work.</p>
 
       <h2 id="changes">Changes</h2>
-      <p>We will post changes on this page with a new date. Last updated: [Date].</p>
+      <p>Changes are posted on this page with a new date. This version is effective from 5 December 2026.</p>
     </article>
   </div>
 </section>

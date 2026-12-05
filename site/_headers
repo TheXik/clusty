@@ -4,6 +4,17 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   X-Frame-Options: DENY
   Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'self'
+  Strict-Transport-Security: max-age=31536000
+  Cache-Control: public, max-age=300, must-revalidate
 
-/assets/*
+/assets/fonts/*
+  ! Cache-Control
+  Cache-Control: public, max-age=604800
+
+/assets/img/*
+  ! Cache-Control
+  Cache-Control: public, max-age=604800
+
+/assets/icons/*
+  ! Cache-Control
   Cache-Control: public, max-age=604800

@@ -209,11 +209,21 @@ main > section.screen { min-height: 100svh; }
 .app-row b { font-weight: 600; font-size: 13.5px; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .app-row small { color: #6b7588; font-size: 11.5px; font-family: var(--mono); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 999px; font-size: 11px; font-weight: 650; white-space: nowrap; }
-.chip--working { color: var(--working); background: color-mix(in srgb, var(--working) 14%, transparent); }
-.chip--waiting { color: #b06a00; background: color-mix(in srgb, var(--waiting) 20%, transparent); }
-@media (prefers-color-scheme: dark) { .chip--waiting { color: var(--waiting); } }
-.chip--done { color: var(--done); background: color-mix(in srgb, var(--done) 14%, transparent); }
-.chip--idle { color: var(--idle); background: color-mix(in srgb, var(--idle) 14%, transparent); }
+/* Chip text stays at 4.5:1 or more on its tint: darker on the light phone screen, light on dark screens. */
+.chip--working { color: #1a5fd0; background: color-mix(in srgb, var(--working) 14%, transparent); }
+.chip--waiting { color: #8a5200; background: color-mix(in srgb, var(--waiting) 20%, transparent); }
+.chip--done { color: #0e7346; background: color-mix(in srgb, var(--done) 14%, transparent); }
+.chip--idle { color: #5f6a7e; background: color-mix(in srgb, var(--idle) 14%, transparent); }
+.term-phone .chip--working, .phone--dark .chip--working { color: #5b9bff; }
+.term-phone .chip--waiting, .phone--dark .chip--waiting { color: #f5b544; }
+.term-phone .chip--done, .phone--dark .chip--done { color: #3ccf8e; }
+.term-phone .chip--idle, .phone--dark .chip--idle { color: #a3adbf; }
+@media (prefers-color-scheme: dark) {
+  .chip--working { color: #5b9bff; }
+  .chip--waiting { color: #f5b544; }
+  .chip--done { color: #3ccf8e; }
+  .chip--idle { color: #a3adbf; }
+}
 .chip--working::before { content: ""; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid currentColor; border-right-color: transparent; animation: spin 1s linear infinite; }
 .chip--waiting::before, .chip--done::before, .chip--idle::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .chip--waiting::before { animation: blink 1.6s ease-in-out 3; }
@@ -339,7 +349,7 @@ main > section.screen { min-height: 100svh; }
 .pause:hover { background: var(--surface-2); }
 .pause svg { width: 16px; height: 16px; }
 .pause .i-play { display: none; } .is-paused .pause .i-play { display: block; } .is-paused .pause .i-pause { display: none; }
-.steps { list-style: none; padding: 0; margin: 40px 0 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 20px; counter-reset: s; }
+.steps { list-style: none; padding: 0; margin: 40px 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; counter-reset: s; }
 .steps li { counter-increment: s; display: grid; gap: 6px; align-content: start; padding-top: 18px; border-top: 2px solid var(--line); }
 .steps li::before { content: counter(s); font: 600 14px var(--mono); color: var(--accent); }
 .steps b { font-weight: 600; font-size: 17px; }
@@ -512,7 +522,7 @@ details summary:hover { color: var(--accent); }
   .hero__watch { left: 6%; bottom: 0; }
   .cards { grid-template-columns: 1fr 1fr; }
   .cards .card:last-child:nth-child(odd) { grid-column: 1 / -1; }
-  .steps { grid-template-columns: 1fr 1fr; }
+  .steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .grid2, .sec-grid, .faq, .price-grid { grid-template-columns: 1fr; }
   .foot { grid-template-columns: 1fr 1fr; }
   .docs { grid-template-columns: 1fr; }
@@ -603,8 +613,13 @@ details summary:hover { color: var(--accent); }
 .btn__ico { width: 18px; height: 18px; display: inline-block; background: currentColor; -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }
 .pending { border-radius: var(--r); padding: 12px 14px; background: color-mix(in srgb, var(--waiting) 14%, transparent); color: var(--ink); font-size: 15px; }
 .tabpanel p.pending { color: var(--ink); }
-.pending[hidden], .btn[hidden] { display: none; }
-.tabs { scroll-margin-top: calc(var(--nav) + 16px); }
+.pending[hidden], .btn[hidden], .tf-note[hidden] { display: none; }
+.tf-note { border-radius: var(--r); padding: 12px 14px; background: color-mix(in srgb, var(--waiting) 14%, transparent); color: var(--ink); font-size: 15px; }
+.quick__step > p.tf-note, .tabpanel p.tf-note { color: var(--ink); }
+.tabpanel .tf-note { margin: 0 0 10px; }
+.tabs, .tabpanel[id] { scroll-margin-top: calc(var(--nav) + 16px); }
+/* Without JavaScript the tab row cannot switch, so every panel shows one after another. */
+html:not(.js) .tablist { display: none; }
 .tabpanel .note { margin: 24px 0 0; }
 .tabpanel .note:first-child { margin: 0 0 24px; }
 .tabpanel .code { margin: 10px 0; }
@@ -631,3 +646,4 @@ details summary:hover { color: var(--accent); }
 /* Commands wrap instead of hiding under the copy button. Copy still takes the exact text. */
 .code pre { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 56px; }
 .code pre code { overflow-wrap: anywhere; }
+.tabpanel ol.how p + p { margin-top: 10px; }

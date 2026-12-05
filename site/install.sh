@@ -100,23 +100,52 @@ if [ "$os" = linux ] && [ -z "${CLUSTY_NO_UNITS:-}" ]; then
 fi
 
 say ""
+# Not on PATH yet: name the rc file this shell really reads (zsh never reads ~/.profile), and spell
+# the next steps with the full path so they work right now.
+clusty=clusty
 case ":$PATH:" in
   *":$dir:"*) ;;
-  *) say "Note: $dir is not on your PATH. Add it, for example: echo 'export PATH=\"$dir:\$PATH\"' >> ~/.profile" ;;
+  *)
+    shown="$dir"
+    typed="$dir"
+    case "$dir" in
+      "$HOME"/*)
+        shown="\$HOME${dir#"$HOME"}"
+        # shellcheck disable=SC2088 # printed for the user, whose shell expands the ~ when they type it
+        typed="~${dir#"$HOME"}"
+        ;;
+    esac
+    clusty="$typed/clusty"
+    case "${SHELL:-}" in
+      */zsh) rc=.zshrc ;;
+      */bash) if [ "$os" = darwin ]; then rc=.bash_profile; else rc=.bashrc; fi ;;
+      */fish) rc="" ;;
+      *) rc=.profile ;;
+    esac
+    say "Note: $dir is not on your PATH yet. To add it, run this, then open a new terminal:"
+    if [ -z "$rc" ]; then
+      say "  fish_add_path $typed"
+    else
+      say "  echo 'export PATH=\"$shown:\$PATH\"' >> ~/$rc"
+    fi
+    say "Until then the commands below use the full path."
+    say ""
+    ;;
 esac
 wsl=""
 if [ "$os" = linux ] && grep -qi microsoft /proc/version 2>/dev/null; then wsl=1; fi
 say "Next steps:"
+step() { if [ -n "${2:-}" ]; then printf '  %-34s %s\n' "$1" "$2"; else printf '  %s\n' "$1"; fi; }
 if [ "$os" = linux ]; then
-  command -v tmux >/dev/null 2>&1 || say "  sudo apt install tmux           (the Linux bridge shows your tmux sessions)"
-  say "  systemctl --user enable --now clusty-tmux.service clusty.service"
-  say "  loginctl enable-linger \"\$USER\"   (keeps it running after you log out)"
+  command -v tmux >/dev/null 2>&1 || step "sudo apt install tmux" "(the Linux bridge shows your tmux sessions)"
+  step "systemctl --user enable --now clusty-tmux.service clusty.service"
+  step "loginctl enable-linger \"\$USER\"" "(keeps it running after you log out)"
   if [ -n "$wsl" ]; then
-    say "  WSL without systemd: run 'tmux -L pajama new-session -d -s main' and keep 'clusty serve' open instead"
+    step "WSL without systemd: run 'tmux -L pajama new-session -d -s main' and keep '$clusty serve' open instead"
   fi
-  say "  tmux -L pajama attach            (work here: these windows show up in the app)"
+  step "tmux -L pajama attach" "(work here: these windows show up in the app)"
 else
-  say "  clusty serve                     (keep it running, or: clusty install, to start it at login)"
+  step "$clusty serve" "(keep it running, or: $clusty install, to start it at login)"
 fi
-say "  clusty pair                      (in a second terminal, scan the QR with the Clusty app)"
-say "  clusty doctor                    (if something does not work)"
+step "$clusty pair" "(in a second terminal, scan the QR with the Clusty app)"
+step "$clusty doctor" "(if something does not work)"

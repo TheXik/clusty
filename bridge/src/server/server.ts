@@ -728,7 +728,7 @@ export class BridgeServer {
     const sas = relaySas(ch.handshakeHash);
     writePending({ name, node: "", sas, exp: st.pairing.exp, via: "relay" });
     consumePairing();
-    log.info("pairing waiting for confirmation on the Mac", { name, via: "relay" });
+    log.info("pairing waiting for confirmation on the computer", { name, via: "relay" });
     audit("pair.request", { name, node: "relay", ip: key });
     // The phone sends nothing until the Mac answers (v1 rule).
     ch.onText = () => ch.kick(4401, "pairing in progress");
@@ -742,7 +742,7 @@ export class BridgeServer {
       roomSecret.fill(0);
       clearPending();
       this.relayPairing = null;
-      const why = !ch.open ? "phone left" : allow === false ? "pairing rejected on the Mac" : "pairing not confirmed in time";
+      const why = !ch.open ? "phone left" : allow === false ? "pairing rejected on the computer" : "pairing not confirmed in time";
       this.limiter.fail(key);
       audit("pair.failed", { ip: key, node: "relay", why });
       log.warn("relay pairing refused", { why });
@@ -928,7 +928,7 @@ export class BridgeServer {
     // Pending first, then consume, so `pajama pair` never sees "no secret and nothing pending" in between.
     writePending({ name, node: c.peer.node, sas, exp: active.exp });
     consumePairing(); // single use: a second phone with the same QR gets "no active pairing"
-    log.info("pairing waiting for confirmation on the Mac", { name, node: c.peer.node });
+    log.info("pairing waiting for confirmation on the computer", { name, node: c.peer.node });
     audit("pair.request", { name, node: c.peer.node, ip: c.ip });
     let allow: boolean | null = null;
     try {
@@ -942,7 +942,7 @@ export class BridgeServer {
     if (allow !== true || !c.wire.open) {
       clearPending();
       if (!c.wire.open) return;
-      return this.authFail(c, m, allow === false ? "pairing rejected on the Mac" : "pairing not confirmed in time");
+      return this.authFail(c, m, allow === false ? "pairing rejected on the computer" : "pairing not confirmed in time");
     }
     // Fresh 10 s to send `auth` on this socket.
     if (c.authTimer) clearTimeout(c.authTimer);

@@ -5,29 +5,32 @@
 
   /* Domain and TestFlight link from config.js */
   if (C.domain) $$("[data-domain]").forEach(function (el) { el.textContent = C.domain; });
+  /* The HTML ships with the button and its review note visible, so it works without JavaScript.
+     A valid link here wins, an empty one swaps both for the pending line. */
   var tf = typeof C.testflight === "string" ? C.testflight.trim() : "";
-  if (/^https:\/\/testflight\.apple\.com\/[A-Za-z0-9\/_-]+$/.test(tf)) {
-    $$("a[data-testflight]").forEach(function (a) { a.href = tf; a.hidden = false; });
-    $$("[data-testflight-pending]").forEach(function (el) { el.hidden = true; });
-  }
+  var tfOk = /^https:\/\/testflight\.apple\.com\/[A-Za-z0-9\/_-]+$/.test(tf);
+  $$("a[data-testflight]").forEach(function (a) { if (tfOk) a.href = tf; a.hidden = !tfOk; });
+  $$("[data-testflight-note]").forEach(function (el) { el.hidden = !tfOk; });
+  $$("[data-testflight-pending]").forEach(function (el) { el.hidden = tfOk; });
 
   /* Mobile menu */
   var nav = document.querySelector(".nav");
   var toggle = document.querySelector(".nav__toggle");
   if (nav && toggle) {
-    toggle.addEventListener("click", function () {
-      var open = nav.classList.toggle("is-open");
+    var setMenu = function (open) {
+      nav.classList.toggle("is-open", open);
       toggle.setAttribute("aria-expanded", open ? "true" : "false");
       toggle.setAttribute("aria-label", open ? "Close menu" : "Open menu");
       document.body.style.overflow = open ? "hidden" : "";
-    });
+    };
+    toggle.addEventListener("click", function () { setMenu(!nav.classList.contains("is-open")); });
     $$(".nav__links a, .menu-cta a").forEach(function (a) {
-      a.addEventListener("click", function () {
-        nav.classList.remove("is-open");
-        toggle.setAttribute("aria-expanded", "false");
-        toggle.setAttribute("aria-label", "Open menu");
-        document.body.style.overflow = "";
-      });
+      a.addEventListener("click", function () { setMenu(false); });
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape" || !nav.classList.contains("is-open")) return;
+      setMenu(false);
+      toggle.focus();
     });
   }
 
@@ -65,6 +68,8 @@
   }
 
   /* Tabs (click and arrow keys, never timed) */
+  /* Without JavaScript every panel shows and the tab row hides (see .js in the CSS). */
+  document.documentElement.classList.add("js");
   $$("[role=tablist]").forEach(function (list) {
     var tabs = $$("[role=tab]", list);
     var select = function (tab, focus) {
@@ -80,10 +85,13 @@
     tabs.forEach(function (t, i) {
       t.addEventListener("click", function () { select(t); });
       t.addEventListener("keydown", function (e) {
-        var n = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-        if (!n) return;
+        var to = e.key === "ArrowRight" ? (i + 1) % tabs.length
+          : e.key === "ArrowLeft" ? (i - 1 + tabs.length) % tabs.length
+          : e.key === "Home" ? 0
+          : e.key === "End" ? tabs.length - 1 : -1;
+        if (to < 0) return;
         e.preventDefault();
-        select(tabs[(i + n + tabs.length) % tabs.length], true);
+        select(tabs[to], true);
       });
     });
     var fromHash = function (scroll) {
@@ -94,6 +102,7 @@
       var box = list.closest(".tabs");
       if (scroll && box) box.scrollIntoView({ block: "start" });
     };
+    select(tabs.filter(function (t) { return t.getAttribute("aria-selected") === "true"; })[0] || tabs[0]);
     fromHash(true);
     window.addEventListener("hashchange", function () { fromHash(true); });
   });

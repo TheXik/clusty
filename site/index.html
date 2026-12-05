@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Clusty: your terminals and AI agents on iPhone and Apple Watch</title>
-<meta name="description" content="Clusty is an iPhone, Apple Watch and Android remote for the terminals and AI coding agents on your computer. See every tab, get a push when an agent waits, approve with Face ID. Public beta, free and open source.">
+<title>Clusty: your terminals and AI agents on iPhone, Apple Watch and Android</title>
+<meta name="description" content="Clusty is an iPhone, Apple Watch and Android remote for the terminals and AI coding agents on your computer. See every tab, get a push when an agent waits, approve with Face ID or your Android fingerprint. Public beta, free and open source.">
 <meta name="page-type" content="software">
 <meta name="site-kind" content="software">
 <link rel="canonical" href="https://clusty.lukashellesch.com/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Clusty">
 <meta property="og:title" content="Clusty: your terminals and AI agents, in your pocket">
-<meta property="og:description" content="A phone and watch remote for Claude Code, Codex, Gemini CLI and every terminal tab on your computer. Public beta, free during the beta.">
+<meta property="og:description" content="An iPhone, Apple Watch and Android remote for Claude Code, Codex, Gemini CLI and every terminal tab on your computer. Public beta, free during the beta.">
 <meta property="og:url" content="https://clusty.lukashellesch.com/">
 <meta property="og:image" content="https://clusty.lukashellesch.com/og.jpg">
 <meta name="twitter:card" content="summary_large_image">
@@ -225,7 +225,7 @@ Do you want to proceed?
             <div class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
           </div>
         </div>
-        <div class="card__body"><h3>Type or speak a command</h3><p>Esc, Tab, Ctrl-C and the arrow keys sit above the keyboard. Speech is turned into text on the device.</p></div>
+        <div class="card__body"><h3>Type or speak a command</h3><p>Esc, Tab, Ctrl-C and the arrow keys sit above the keyboard. Dictation turns speech into text on the device and works on every connection. The voice assistant needs Tailscale direct mode for now.</p></div>
       </article>
       <article class="card">
         <div class="card__visual">
@@ -290,10 +290,9 @@ Do you want to proceed?
       <div class="flow__legend"><span><i></i>Hosted relay, no setup, free in the beta</span><span><i class="dash"></i>Tailscale direct, optional</span><span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Encrypted end to end on both paths</span></div>
     </div>
     <ol class="steps">
-      <li><b>Install the bridge</b><p>One <code>curl</code> line on macOS, Linux or Windows with WSL2.</p></li>
-      <li><b>Run <code>clusty serve</code></b><p>Keep it running. Then run <code>clusty pair</code> in a second terminal.</p></li>
-      <li><b>Scan the QR in the app</b><p>On iPhone through TestFlight, on Android from the beta APK.</p></li>
-      <li><b>Type the 6-digit code</b><p>Your phone shows it. Type it on your computer to finish.</p></li>
+      <li><b>Install Clusty on your computer</b><p>One <code>curl</code> line on macOS, Linux or Windows with WSL2.</p></li>
+      <li><b>Get the app</b><p>iPhone and Apple Watch through the TestFlight beta, which Apple is still reviewing. Android from the beta APK. Links on the <a class="link" href="/install/#quick-start">install page</a>.</p></li>
+      <li><b>Run <code>clusty serve</code>, then <code>clusty pair</code></b><p>Scan the QR in the app and type the 6-digit code your phone shows into the terminal.</p></li>
     </ol>
   </div>
 </section>
@@ -317,7 +316,7 @@ Do you want to proceed?
       <div class="panel">
         <h3>Platforms</h3>
         <ul class="rows">
-          <li><span class="ico"><span style="--m:url(/assets/icons/apple.svg);--c:var(--ink)"></span></span><div><b>iPhone and Apple Watch</b><small>TestFlight beta, iOS 26 and watchOS 26 or later</small></div><span class="badge badge--on">Beta</span></li>
+          <li><span class="ico"><span style="--m:url(/assets/icons/apple.svg);--c:var(--ink)"></span></span><div><b>iPhone and Apple Watch</b><small>TestFlight beta in Apple review, iOS 26 and watchOS 26 or later</small></div><span class="badge badge--on">Beta</span></li>
           <li><span class="ico"><span style="--m:url(/assets/icons/android.svg);--c:#3DDC84"></span></span><div><b>Android</b><small>Beta APK, Android 9 or later. Google Play later</small></div><span class="badge badge--on">Beta</span></li>
           <li><span class="ico"><span style="--m:url(/assets/icons/iterm2.svg);--c:var(--ink)"></span></span><div><b>macOS with iTerm2</b><small>Command line bridge, Apple silicon and Intel</small></div><span class="badge badge--on">Available</span></li>
           <li><span class="ico"><span style="--m:url(/assets/icons/tmux.svg);--c:#1BB91F"></span></span><div><b>Linux with tmux</b><small>Sessions, windows and panes</small></div><span class="badge badge--on">Available</span></li>

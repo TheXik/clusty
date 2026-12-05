@@ -67,14 +67,15 @@
       <li class="quick__step">
         <h3>Get the app on your phone</h3>
         <div class="app-btns">
-          <a class="btn" data-testflight href="#iphone" hidden><span style="--m:url(/assets/icons/apple.svg)" class="btn__ico" aria-hidden="true"></span>Join the TestFlight beta</a>
-          <p class="pending" data-testflight-pending><b>iPhone and Apple Watch:</b> the TestFlight link is coming in a few hours. Check back here soon.</p>
+          <a class="btn" data-testflight href="https://testflight.apple.com/join/ppEg2Byf" rel="noopener"><span style="--m:url(/assets/icons/apple.svg)" class="btn__ico" aria-hidden="true"></span>Join the TestFlight beta</a>
+          <p class="tf-note" data-testflight-note>Apple is reviewing the beta. If the link says it is full or closed, check back in a few hours.</p>
+          <p class="pending" data-testflight-pending hidden><b>iPhone and Apple Watch:</b> the TestFlight link is not up yet. Check back here soon.</p>
           <a class="btn btn--ghost" href="https://github.com/TheXik/clusty/releases/latest/download/clusty-android.apk"><span style="--m:url(/assets/icons/android.svg)" class="btn__ico" aria-hidden="true"></span>Download for Android</a>
         </div>
         <p>iPhone with iOS 26, the Apple Watch app comes with it. Android 9 or later, <a class="link" href="#android">how to install the APK</a>.</p>
       </li>
       <li class="quick__step">
-        <h3>Start Clusty and scan the QR</h3>
+        <h3>Start Clusty and pair</h3>
         <div class="code"><pre><code><span class="dim">$ </span>clusty serve</code></pre></div>
         <p>Keep it running. In a second terminal:</p>
         <div class="code"><pre><code><span class="dim">$ </span>clusty pair</code></pre></div>
@@ -93,35 +94,35 @@
       <p>Pick your computer or your phone. Each tab has every command you need.</p>
       <div class="tabs">
         <div class="tablist" role="tablist" aria-label="Your device">
-          <button role="tab" type="button" id="t-p-macos" data-key="macos" aria-controls="p-macos" aria-selected="true" tabindex="0">macOS</button>
-          <button role="tab" type="button" id="t-p-linux" data-key="linux" aria-controls="p-linux" aria-selected="false" tabindex="-1">Linux</button>
-          <button role="tab" type="button" id="t-p-windows" data-key="windows" aria-controls="p-windows" aria-selected="false" tabindex="-1">Windows <span class="badge badge--plan">WSL2</span></button>
-          <button role="tab" type="button" id="t-p-iphone" data-key="iphone" aria-controls="p-iphone" aria-selected="false" tabindex="-1">iPhone</button>
-          <button role="tab" type="button" id="t-p-android" data-key="android" aria-controls="p-android" aria-selected="false" tabindex="-1">Android</button>
+          <button role="tab" type="button" id="t-p-macos" data-key="macos" aria-controls="macos" aria-selected="true" tabindex="0">macOS</button>
+          <button role="tab" type="button" id="t-p-linux" data-key="linux" aria-controls="linux" aria-selected="false" tabindex="-1">Linux</button>
+          <button role="tab" type="button" id="t-p-windows" data-key="windows" aria-controls="windows" aria-selected="false" tabindex="-1">Windows <span class="badge badge--plan">WSL2</span></button>
+          <button role="tab" type="button" id="t-p-iphone" data-key="iphone" aria-controls="iphone" aria-selected="false" tabindex="-1">iPhone</button>
+          <button role="tab" type="button" id="t-p-android" data-key="android" aria-controls="android" aria-selected="false" tabindex="-1">Android</button>
         </div>
 
-        <div class="tabpanel" role="tabpanel" id="p-macos" aria-labelledby="t-p-macos">
+        <div class="tabpanel" role="tabpanel" id="macos" aria-labelledby="t-p-macos">
           <ol class="how">
-            <li><div><h3>Install the bridge</h3><div class="code"><pre><code><span class="dim">$ </span>curl -fsSL https://<span data-domain>clusty.lukashellesch.com</span>/install.sh | sh</code></pre></div><p>Apple silicon and Intel. It puts <code>clusty</code> in <code>~/.local/bin</code> after checking its SHA-256, with no admin rights. If it says that folder is not on your PATH, add it the way it shows.</p></div></li>
+            <li><div><h3>Install the bridge</h3><div class="code"><pre><code><span class="dim">$ </span>curl -fsSL https://<span data-domain>clusty.lukashellesch.com</span>/install.sh | sh</code></pre></div><p>Apple silicon and Intel. It puts <code>clusty</code> in <code>~/.local/bin</code> after checking its SHA-256, with no admin rights. If that folder is not on your PATH yet, the installer prints the line for your shell, and the next commands with their full path so you can go on right away.</p></div></li>
             <li><div><h3>Turn on the iTerm2 API</h3><p>In iTerm2 open Settings, then General, then Magic, and tick Enable Python API. Clusty reads and drives your tabs through it. The first time the bridge connects, macOS asks you once to allow it.</p></div></li>
             <li><div><h3>Start the bridge</h3><div class="code"><pre><code><span class="dim">$ </span>clusty serve</code></pre></div><p>Keep this terminal open. To start Clusty at login instead, run <code>clusty install</code>. It writes a LaunchAgent and prints the command that loads it.</p></div></li>
             <li><div><h3>Pair your phone</h3><div class="code"><pre><code><span class="dim">$ </span>clusty pair</code></pre></div><p>In a second terminal. Scan the QR with the app and type the 6-digit code the phone shows. More in <a class="link" href="#pair">Pairing</a>.</p></div></li>
             <li><div><h3>Optional: status and other terminals</h3><div class="code"><pre><code><span class="dim">$ </span>clusty hooks install</code></pre></div><p>Status chips and pushes for Claude Code. Use <code>--provider codex</code> or <code>--provider gemini</code> for those. Not on iTerm2? <code>clusty shims install</code> makes claude, codex, gemini and other agents you start in any terminal show up in the app.</p></div></li>
           </ol>
-          <div class="note">Coming later: Homebrew (<code>brew install thexik/tap/clusty</code>, <span class="badge badge--soon">Soon</span>) and the signed Clusty Mac app with its floating window. The command line bridge above works today.</div>
+          <div class="note">The <a class="link" href="https://github.com/TheXik/clusty/releases/latest" rel="noopener">releases</a> also have a Clusty Mac app DMG. It is an unsigned preview: macOS blocks it on first launch, so right-click the app and choose Open. The command line bridge above is the recommended way. Coming later: Homebrew (<code>brew install thexik/tap/clusty</code>, <span class="badge badge--soon">Soon</span>) and the signed Mac app with its floating window.</div>
         </div>
 
-        <div class="tabpanel" role="tabpanel" id="p-linux" aria-labelledby="t-p-linux" hidden>
+        <div class="tabpanel" role="tabpanel" id="linux" aria-labelledby="t-p-linux">
           <ol class="how">
             <li><div><h3>Install tmux</h3><div class="code"><pre><code><span class="dim">$ </span>sudo apt install tmux</code></pre></div><p>Debian and Ubuntu. On other systems use your package manager. The bridge shows tmux sessions as groups and windows as tabs.</p></div></li>
-            <li><div><h3>Install the bridge</h3><div class="code"><pre><code><span class="dim">$ </span>curl -fsSL https://<span data-domain>clusty.lukashellesch.com</span>/install.sh | sh</code></pre></div><p>x86_64 and arm64, on glibc systems (not Alpine). It installs <code>clusty</code> to <code>~/.local/bin</code> and writes two systemd user units. It does not start them and never runs as root.</p></div></li>
+            <li><div><h3>Install the bridge</h3><div class="code"><pre><code><span class="dim">$ </span>curl -fsSL https://<span data-domain>clusty.lukashellesch.com</span>/install.sh | sh</code></pre></div><p>x86_64 and arm64, on glibc systems (not Alpine). It installs <code>clusty</code> to <code>~/.local/bin</code> and writes two systemd user units. It does not start them and never runs as root.</p><p>On Debian or Ubuntu you can use the .deb from the <a class="link" href="https://github.com/TheXik/clusty/releases/latest" rel="noopener">releases</a> instead. It puts <code>clusty</code> in <code>/usr/bin</code> and the units in <code>/usr/lib/systemd/user</code>:</p><div class="code"><pre><code><span class="dim">$ </span>sudo apt install ./clusty_0.1.0_amd64.deb</code></pre></div><p>Use <code>clusty_0.1.0_arm64.deb</code> on arm64. After a .deb install, run <code>systemctl --user daemon-reload</code> once as your own user.</p></div></li>
             <li><div><h3>Start Clusty as a service</h3><div class="code"><pre><code><span class="dim">$ </span>systemctl --user enable --now clusty-tmux.service clusty.service</code></pre></div><div class="code"><pre><code><span class="dim">$ </span>loginctl enable-linger "$USER"</code></pre></div><p>The second line keeps it running after you log out.</p></div></li>
             <li><div><h3>Work inside Clusty's tmux</h3><div class="code"><pre><code><span class="dim">$ </span>tmux -L pajama attach</code></pre></div><p>Clusty runs its own tmux server, apart from your usual tmux, so your config is never touched. Every window you open there shows up in the app.</p></div></li>
             <li><div><h3>Pair your phone</h3><div class="code"><pre><code><span class="dim">$ </span>clusty pair</code></pre></div><p>Scan the QR with the app and type the 6-digit code the phone shows.</p></div></li>
           </ol>
         </div>
 
-        <div class="tabpanel" role="tabpanel" id="p-windows" aria-labelledby="t-p-windows" hidden>
+        <div class="tabpanel" role="tabpanel" id="windows" aria-labelledby="t-p-windows">
           <div class="note">Windows works in beta through WSL2. Clusty runs inside Ubuntu on WSL and sees the terminals that run there. PowerShell and cmd tabs outside WSL do not show up. A native Windows version comes later.</div>
           <ol class="how">
             <li><div><h3>Install Ubuntu in WSL</h3><div class="code"><pre><code><span class="dim">PS&gt; </span>wsl --install -d Ubuntu</code></pre></div><p>In PowerShell as administrator. Restart if Windows asks, then open Ubuntu from the Start menu and create your Linux user.</p></div></li>
@@ -132,16 +133,16 @@
           </ol>
         </div>
 
-        <div class="tabpanel" role="tabpanel" id="p-iphone" aria-labelledby="t-p-iphone" hidden>
+        <div class="tabpanel" role="tabpanel" id="iphone" aria-labelledby="t-p-iphone">
           <ol class="how">
-            <li><div><h3>Join the TestFlight beta</h3><div class="app-btns"><a class="btn" data-testflight href="#iphone" hidden>Join the TestFlight beta</a><p class="pending" data-testflight-pending>The TestFlight link is coming in a few hours. Check back here soon.</p></div><p>Open the link on your iPhone. It asks you to install Apple's TestFlight app first, then installs Clusty. Needs iOS 26 or later.</p></div></li>
+            <li><div><h3>Join the TestFlight beta</h3><div class="app-btns"><a class="btn" data-testflight href="https://testflight.apple.com/join/ppEg2Byf" rel="noopener">Join the TestFlight beta</a></div><p class="tf-note" data-testflight-note>Apple is reviewing the beta. If the link says it is full or closed, check back in a few hours.</p><p class="pending" data-testflight-pending hidden>The TestFlight link is not up yet. Check back here soon.</p><p>Open the link on your iPhone. It asks you to install Apple's TestFlight app first, then installs Clusty. Needs iOS 26 or later.</p></div></li>
             <li><div><h3>Apple Watch</h3><p>The watch app comes with the iPhone app and needs watchOS 26 or later. If it does not appear on your watch, install it from the Watch app on your iPhone.</p></div></li>
             <li><div><h3>Allow notifications</h3><p>The app asks once. Notifications say only which tab needs you, never what is on its screen.</p></div></li>
             <li><div><h3>Scan the QR and confirm the code</h3><p>Run <code>clusty pair</code> on your computer and scan the QR in the app. Type the 6-digit code the iPhone shows into the terminal, then tap I typed it on my computer.</p></div></li>
           </ol>
         </div>
 
-        <div class="tabpanel" role="tabpanel" id="p-android" aria-labelledby="t-p-android" hidden>
+        <div class="tabpanel" role="tabpanel" id="android" aria-labelledby="t-p-android">
           <ol class="how">
             <li><div><h3>Download the beta APK</h3><div class="app-btns"><a class="btn" href="https://github.com/TheXik/clusty/releases/latest/download/clusty-android.apk">Download clusty-android.apk</a></div><p>Android 9 or later. Open this page on your phone so the file lands there.</p></div></li>
             <li><div><h3>Allow the install</h3><p>Open the downloaded file. Android asks whether your browser or file app may install apps: tap Settings, turn on Allow from this source, go back and tap Install.</p></div></li>
@@ -182,7 +183,7 @@
       <h2>Troubleshooting</h2>
       <p>Start with <code>clusty doctor</code>. It checks the bridge, hooks and network and prints a fix for each problem.</p>
       <div class="faq-list">
-        <details><summary><code>clusty: command not found</code></summary><p>The installer puts <code>clusty</code> in <code>~/.local/bin</code>. Add that folder to your PATH, for example with <code>echo 'export PATH="$HOME/.local/bin:$PATH"' &gt;&gt; ~/.profile</code>, then open a new terminal.</p></details>
+        <details><summary><code>clusty: command not found</code></summary><p>The installer puts <code>clusty</code> in <code>~/.local/bin</code> and prints the line for your shell when that folder is not on your PATH. Until then, run it by its full path, for example <code>~/.local/bin/clusty serve</code>. To add the folder, run the line for your shell, then open a new terminal:</p><ul><li>zsh, the macOS default: <code>echo 'export PATH="$HOME/.local/bin:$PATH"' &gt;&gt; ~/.zshrc</code></li><li>bash on Linux: the same line with <code>~/.bashrc</code>. Bash on macOS: <code>~/.bash_profile</code></li><li>fish: <code>fish_add_path ~/.local/bin</code></li><li>Other shells: <code>~/.profile</code></li></ul></details>
         <details><summary>No QR code shows up</summary><p>"The Clusty bridge is not running on this computer" means <code>clusty serve</code> is not running. Start it, keep it open, and run <code>clusty pair</code> again in a second terminal. On Linux check <code>systemctl --user status clusty.service</code>.</p><p>"No answer from the bridge" means an older bridge is still running. Stop it and start <code>clusty serve</code> again.</p><p>"The relay did not open the pairing room" means the computer could not reach the relay. Check the internet connection and try again.</p></details>
         <details><summary>"Code does not match, pairing refused"</summary><p>Type the 6 digits exactly as the phone shows them. The code is on the phone, never on the computer. Then run <code>clusty pair</code> again: every QR works once.</p></details>
         <details><summary>"Pairing expired"</summary><p>The QR is valid for 5 minutes. Run <code>clusty pair</code> again and scan the new one.</p></details>

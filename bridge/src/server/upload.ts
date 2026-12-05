@@ -127,7 +127,7 @@ export class Uploads {
     const used = dirSize(ddir);
     const room = Math.min(this.maxFile, this.quota - used);
     if (room <= 0 || len > room) return json(res, 507, { t: "err", error: "upload quota for this device is full" });
-    if (freeBytes(this.root) - (len || this.maxFile) < this.minFree) return json(res, 507, { t: "err", error: "not enough free disk on the Mac" });
+    if (freeBytes(this.root) - (len || this.maxFile) < this.minFree) return json(res, 507, { t: "err", error: "not enough free disk on the computer" });
 
     const day = new Date().toISOString().slice(0, 10);
     const dir = path.join(ddir, day);
