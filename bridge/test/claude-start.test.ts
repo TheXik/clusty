@@ -18,6 +18,10 @@ const bin = path.join(root, "bin");
 const work = path.join(root, "work");
 const rec = path.join(root, "claude-argv.txt");
 for (const d of [home, bin, work]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+// Without a ~/.zshrc, zsh on Linux opens its new-user menu and eats the typed command (macOS has /etc/zshrc).
+fs.writeFileSync(path.join(home, ".zshrc"), "");
+// Skip the distro's global zprofile and zshrc (Ubuntu runners run compinit, which prompts, and reset PATH).
+fs.writeFileSync(path.join(home, ".zshenv"), `unsetopt GLOBAL_RCS\nexport PATH='${bin}':"$PATH"\n`);
 // Records "<CLAUDE_CONFIG_DIR or -> | <args>" per run, then exits back to the shell.
 fs.writeFileSync(path.join(bin, "claude"), `#!/bin/sh\nprintf '%s|%s\\n' "\${CLAUDE_CONFIG_DIR:--}" "$*" >> '${rec}'\n`, { mode: 0o755 });
 // A login zsh runs path_helper after .zshenv, so the fake goes first in .zshrc (read last).
@@ -81,7 +85,12 @@ test("resume types claude --continue on tmux, with and without an account, and o
   assert.equal(created.trusted, false, "a temp folder outside ~/code is never auto-trusted");
   assert.equal(fs.realpathSync(String(created.cwd)), work);
   const sid = String(created.sessionId);
-  await until(() => runs().length === 1, "fake claude ran after tab.create");
+  await until(() => runs().length === 1, "fake claude ran after tab.create").catch((e) => {
+    // Show what the shell printed instead (a zsh first-run menu, a missing PATH, a prompt that never came).
+    let panes = "";
+    try { panes = execFileSync("tmux", ["-L", socket, "-f", "/dev/null", "capture-pane", "-p", "-t", String(created.sessionId).replace(/^p/, "%")], { encoding: "utf8" }); } catch (x) { panes = String(x); }
+    throw new Error(`${(e as Error).message}\n--- pane ---\n${panes.trim().slice(-1500)}`);
+  });
   assert.deepEqual(runs(), [`${account.dir}|--continue --permission-mode auto`]);
 
   // 2. claude.start with resume and no account: main, so no CLAUDE_CONFIG_DIR.

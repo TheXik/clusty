@@ -36,6 +36,7 @@ final class MachineMenuUITests: XCTestCase {
     }
 
     private func closeMenu() {
+        print("TREEDUMP-BEGIN\n" + app.debugDescription + "\nTREEDUMP-END") // DEBUG-TEMP
         // A tap on the empty left end of the navigation bar closes the menu without choosing anything
         // (a tap lower down could land on a row and open a terminal).
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.06, dy: 0.075)).tap()

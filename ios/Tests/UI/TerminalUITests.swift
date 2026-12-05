@@ -37,11 +37,19 @@ final class TerminalUITests: XCTestCase {
     func testLongPressOpensSelectableText() {
         openDevTab()
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.25)).press(forDuration: 0.8)
+        // The copy sheet opens on the view picked last (Clean text by default, MockBridge has replies),
+        // so pick Terminal for the raw screen text.
+        let picker = app.segmentedControls.firstMatch
+        XCTAssertTrue(picker.waitForExistence(timeout: 10), "copy sheet opened with its view picker")
+        XCTAssertTrue(picker.buttons["Clean text"].exists, "Clean text view offered")
+        picker.buttons["Terminal"].tap()
         let text = app.textViews["terminal.selectable"]
         XCTAssertTrue(text.waitForExistence(timeout: 10), "selectable text opened")
         XCTAssertTrue((text.value as? String ?? "").contains("http://localhost:3000"), "screen text is in it")
         text.press(forDuration: 1.0)
         shot("term-select")
+        // The pick is remembered across launches: put the default back for the next run.
+        picker.buttons["Clean text"].tap()
         app.buttons["Done"].firstMatch.tap()
     }
 

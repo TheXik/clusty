@@ -355,6 +355,11 @@ export class Holder {
     this.exited = true;
     if (this.killTimer) clearTimeout(this.killTimer);
     const code = exitCodeOf(e);
+    if (this.opts.detached && !this.server) {
+      // Died before anyone could attach: the bridge only sees "did not start", so say why on stderr (<id>.err).
+      const tail = Buffer.concat(this.ring).toString("utf8").replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").trim().slice(-300);
+      process.stderr.write(`clusty: ${this.opts.argv[0]} exited before the session was ready (code ${code}, signal ${e.signal || "none"})${tail ? `: ${tail}` : ""}\n`);
+    }
     this.broadcast(encode(T.EXIT, { code, signal: e.signal || null }));
     for (const c of this.clients) c.sock.end();
     this.cleanup();

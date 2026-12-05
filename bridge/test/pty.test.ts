@@ -25,7 +25,7 @@ const CHILD = path.join(HERE, "fixtures", "pty-child.mjs");
 const BIN = process.env.CLUSTY_TEST_BIN;
 const CLUSTY = BIN ?? path.join(HERE, "..", "bin", "clusty");
 
-const { PtyBackend, spawnDetachedHolder } = await import("../src/pty/backend.ts");
+const { PtyBackend, spawnDetachedHolder, holderErrPath } = await import("../src/pty/backend.ts");
 const { encode, FrameDecoder, T, endpointFor } = await import("../src/pty/protocol.ts");
 const { renderBlock } = await import("../src/pty/shims.ts");
 
@@ -117,7 +117,9 @@ test("phone tab: a detached holder outlives the bridge, attach takes the size, c
     const child = [process.execPath, CHILD, "5"];
     if (!BIN) { spawnDetachedHolder(id, cwd, child, home); return; }
     // The compiled binary as the holder, started like spawnDetachedHolder does in the binary.
-    const c = spawn(BIN, ["run", "--detached", "--id", id, "--cwd", cwd, "--", ...child], { cwd, detached: true, stdio: "ignore", env: { ...process.env, PAJAMA_HOME: home } });
+    const err = fs.openSync(holderErrPath(home, id), "a", 0o600);
+    const c = spawn(BIN, ["run", "--detached", "--id", id, "--cwd", cwd, "--", ...child], { cwd, detached: true, stdio: ["ignore", "ignore", err], env: { ...process.env, PAJAMA_HOME: home } });
+    fs.closeSync(err);
     c.unref();
   };
   const b1 = new PtyBackend({ home: PH, relistMs: 200, shell: "/bin/zsh", spawnDetached });

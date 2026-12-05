@@ -47,10 +47,17 @@ export const spawnDetachedHolder: DetachedSpawner = (id, cwd, argv, home) => {
   const env = { ...process.env, PAJAMA_HOME: home };
   const scoped = process.platform === "linux" && !!process.env.INVOCATION_ID && fs.existsSync("/usr/bin/systemd-run");
   const [file, fargs] = scoped ? ["/usr/bin/systemd-run", ["--user", "--scope", "--quiet", "--collect", node, ...args]] : [node, args];
-  const c = spawn(file, fargs, { cwd, detached: true, stdio: "ignore", env });
+  // The holder's stderr goes to <id>.err next to its socket, so a holder that dies on start can say why.
+  let err: number | "ignore" = "ignore";
+  try { err = fs.openSync(holderErrPath(home, id), "a", 0o600); } catch { /* no log then */ }
+  const c = spawn(file, fargs, { cwd, detached: true, stdio: ["ignore", "ignore", err], env });
+  if (typeof err === "number") fs.closeSync(err);
   c.on("error", () => {});
   c.unref();
 };
+
+/** Where a detached holder's stderr goes until its session is up. */
+export function holderErrPath(home: string, id: string): string { return path.join(ptyDir(home), `${id}.err`); }
 
 interface PtySession {
   id: string;
@@ -213,6 +220,11 @@ export class PtyBackend extends EventEmitter implements TerminalSource {
     let alive = false;
     if (pid > 1) { try { process.kill(pid, 0); alive = true; } catch (e) { alive = (e as NodeJS.ErrnoException).code === "EPERM"; } }
     if (alive) return;
+    // A holder binds its socket before it listens and writes its metadata: on Linux a connect in that
+    // gap is refused. Never delete a socket that young, or a starting session loses its endpoint.
+    if (!pid) {
+      try { if (this.now() - fs.statSync(path.join(this.dir, `${id}.sock`)).mtimeMs < 15_000) return; } catch { /* gone */ }
+    }
     for (const f of [path.join(this.dir, `${id}.sock`), meta]) { try { fs.unlinkSync(f); } catch { /* gone */ } }
   }
 
@@ -452,9 +464,14 @@ export class PtyBackend extends EventEmitter implements TerminalSource {
       this.scan();
       const s = this.sessions.get(id);
       if (s?.info && s.screen) break;
-      if (this.now() > end) throw new Error("the new session did not start");
+      if (this.now() > end) {
+        let why = "";
+        try { why = fs.readFileSync(holderErrPath(this.home, id), "utf8").trim().slice(-400); } catch { /* none */ }
+        throw new Error(`the new session did not start${why ? `: ${why}` : ""}`);
+      }
       await new Promise((r) => setTimeout(r, 100));
     }
+    fs.rmSync(holderErrPath(this.home, id), { force: true });
     await this.relist();
     if (o.command) await this.sendText(id, o.command + "\r");
     return { tabId: `t${id}`, sessionId: id, windowId: PTY_WINDOW };
