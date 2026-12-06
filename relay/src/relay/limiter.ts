@@ -4,7 +4,20 @@
 // starts counting again.
 import { DurableObject } from "cloudflare:workers";
 
-export const CONNECTS_PER_MINUTE = 20;
+// High enough for many real users behind one shared address (office NAT, mobile carrier NAT) reconnecting,
+// low enough that one machine cannot fill the relay with rooms.
+export const CONNECTS_PER_MINUTE = 60;
+
+/** Limiter key: IPv4 as is, IPv6 by its /64 (one host usually owns a whole /64, so per address is no limit). */
+export function limiterKey(ip: string): string {
+  if (!ip.includes(":")) return ip;
+  const [head] = ip.split("%");
+  const parts = head.split("::");
+  const left = parts[0] ? parts[0].split(":") : [];
+  const right = parts.length > 1 && parts[1] ? parts[1].split(":") : [];
+  const full = parts.length > 1 ? [...left, ...Array(8 - left.length - right.length).fill("0"), ...right] : left;
+  return full.slice(0, 4).map((h) => (h || "0").toLowerCase().replace(/^0+(?=.)/, "")).join(":") + "::/64";
+}
 
 export class ConnectLimiter extends DurableObject {
   private hits: number[] = [];

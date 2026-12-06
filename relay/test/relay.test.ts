@@ -206,19 +206,29 @@ describe("routing", () => {
   });
 });
 
+describe("limiter key", () => {
+  it("groups IPv6 by /64 and keeps IPv4 as is", async () => {
+    const { limiterKey } = await import("../src/relay/limiter.ts");
+    expect(limiterKey("198.51.100.7")).toBe("198.51.100.7");
+    expect(limiterKey("2001:db8:1:2:aaaa::1")).toBe(limiterKey("2001:db8:1:2:ffff:1:2:3"));
+    expect(limiterKey("2001:db8:1:2::1")).not.toBe(limiterKey("2001:db8:1:3::1"));
+    expect(limiterKey("2001:db8::1")).toBe("2001:db8:0:0::/64");
+  });
+});
+
 describe("quotas", () => {
   it("limits new connections per client IP before any room is touched (WebSocket upgrades escape zone rate limits)", async () => {
     const ip = `198.51.100.${Math.floor(Math.random() * 200) + 1}`;
     const codes: number[] = [];
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 64; i++) {
       const room = toHexRoom();
       const res = await relayFetch(connectReq(room, "bridge", { "cf-connecting-ip": ip }));
       codes.push(res.status);
       res.webSocket?.accept();
       res.webSocket?.close();
     }
-    expect(codes.filter((c) => c === 101).length).toBe(20);
-    expect(codes.slice(20).every((c) => c === 429)).toBe(true);
+    expect(codes.filter((c) => c === 101).length).toBe(60);
+    expect(codes.slice(60).every((c) => c === 429)).toBe(true);
     // Another IP is not affected.
     const other = await relayFetch(connectReq(toHexRoom(), "bridge", { "cf-connecting-ip": "203.0.113.7" }));
     expect(other.status).toBe(101);
