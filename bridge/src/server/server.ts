@@ -25,7 +25,7 @@ import {
   type ApprovalKeyKind, type PairKeys,
 } from "./auth.ts";
 import { DeviceRegistry, type Device } from "./devices.ts";
-import { watchScopeRefusal } from "./watchscope.ts";
+import { normalizePresets, watchRefusal, WatchPolicyStore } from "./watchscope.ts";
 import { KeepAwake } from "./keepawake.ts";
 import { activePairing, activeRelayPairing, clearPending, consumePairing, readDecision, writePending, writeRelayStatus, type RelayPairing } from "./pairing.ts";
 import { listPorts } from "./ports.ts";
@@ -45,7 +45,7 @@ import { json, Uploads } from "./upload.ts";
 import { LastClaudeStore } from "./lastclaude.ts";
 import { clipboardGet, clipboardSet, MAX_CLIPBOARD, openUrl, Screenshots } from "./mac.ts";
 import { Provenance } from "../agent/provenance.ts";
-import { checkDialogAnswer } from "./dialog.ts";
+import { checkDialogAnswer, promptInfo } from "./dialog.ts";
 import {
   checkClaudeOpts, claudeStartRefusal, claudeStateMatches, claudeTargetOk, isShellJob, DIALOG_ANSWER_COOLDOWN_MS, isExpect, SessionKinds, SessionLocks, type KindedTree,
 } from "./kinds.ts";
@@ -260,6 +260,8 @@ export class BridgeServer {
   /** Each pane's last verified Claude conversation, for "Resume" in that same tab. */
   private lastClaude = new LastClaudeStore(path.join(paths.home, "last-claude.json"));
   private push: PushManager = new PushManager(null);
+  /** Per-device watch limits the iPhone registered (watch.policy.set) and its recent Claude folders. */
+  private watchPolicy = new WatchPolicyStore();
   private screenshots: Screenshots | null = null;
   /** Claude Code hook events over a 0600 unix socket (ROUND7). Null when it could not start. */
   private hooks: HookServer | null = null;
@@ -426,6 +428,8 @@ export class BridgeServer {
     this.push = new PushManager(apnsClient);
     this.push.setMachine(this.machineRef);
     this.push.prune(this.devices.liveIds());
+    // "A terminal needs you" carries the prompt read at send time (sealed), and binds a notification Yes to it.
+    this.push.setPromptReader((sid) => this.iterm.freshScreenText(sid));
     this.screenshots = IS_MAC ? new Screenshots() : null;
     this.uploads.sweep();
     this.sweepTimer = setInterval(() => this.uploads.sweep(), 6 * 3600_000);
@@ -1027,8 +1031,8 @@ export class BridgeServer {
   private async dispatch(c: Conn, m: Req): Promise<void> {
     const it = this.iterm;
     if (c.scope === "watch") {
-      const why = watchScopeRefusal(m);
-      if (why) { audit("watch.refused", { deviceId: c.deviceId, t: String(m.t).slice(0, 40) }); throw new ClientError(why, "E_NEEDS_FACE_ID"); }
+      const why = watchRefusal(m, this.watchPolicy.get(c.deviceId));
+      if (why) { audit("watch.refused", { deviceId: c.deviceId, t: String(m.t).slice(0, 40), code: why.code }); throw new ClientError(why.message, why.code); }
     }
     // Relay channels carry JSON only: no HTTPS side channel (preview, screenshot fetch) and no binary frames (takeover).
     if (c.relay && RELAY_UNSUPPORTED.has(m.t)) throw new ClientError(`E_RELAY_UNSUPPORTED: ${m.t} needs the direct Tailscale connection`, "E_RELAY_UNSUPPORTED");
@@ -1066,7 +1070,7 @@ export class BridgeServer {
         const text = str(m.text, "text", MAX_TEXT);
         if (!it.findSession(sid)) throw new ClientError("unknown session");
         await this.inputLocks.run(sid, async () => {
-          await this.requireClaudeTarget(sid, m);
+          await this.requireClaudeTarget(sid, m, c);
           await it.sendText(sid, text);
           if (m.expect === "waiting") this.lastDialogAnswer.set(sid, Date.now());
         });
@@ -1078,7 +1082,7 @@ export class BridgeServer {
         if (!k) throw new ClientError("unknown key");
         if (!it.findSession(sid)) throw new ClientError("unknown session");
         await this.inputLocks.run(sid, async () => {
-          await this.requireClaudeTarget(sid, m);
+          await this.requireClaudeTarget(sid, m, c);
           await it.sendText(sid, k);
           if (m.expect === "waiting") this.lastDialogAnswer.set(sid, Date.now());
         });
@@ -1118,11 +1122,12 @@ export class BridgeServer {
         if (resume && !provider) throw new ClientError("resume needs claude:true or a provider");
         // Before the tab exists: an unknown account or provider creates nothing.
         const account = provider ? this.account(m.account, provider) : null;
-        const r = await it.createTab({ groupId, cwd: optStr(m.cwd, "cwd", 1024), command, profile: optStr(m.profile, "profile", 200) });
+        const cwd = optStr(m.cwd, "cwd", 1024);
+        const r = await it.createTab({ groupId, cwd, command, profile: optStr(m.profile, "profile", 200) });
         if (!provider) return this.reply(c, m, { tabId: r.tabId, sessionId: r.sessionId });
         const st = await this.inputLocks.run(r.sessionId, async () => {
           await this.waitForTabShell(r.sessionId);
-          return this.startAgent(r.sessionId, c, provider, account!, resume);
+          return this.startAgent(r.sessionId, c, provider, account!, resume, cwd);
         });
         return this.reply(c, m, { tabId: r.tabId, sessionId: r.sessionId, ...st });
       }
@@ -1135,6 +1140,16 @@ export class BridgeServer {
         const resume = optBool(m.resume, "resume");
         const st = await this.inputLocks.run(sid, () => this.startAgent(sid, c, provider, account, resume));
         return this.reply(c, m, st);
+      }
+      case "watch.policy.set": {
+        // Full scope only (watchscope.ts refuses it): the iPhone's quick replies and its "Answer
+        // Claude prompts from watch" setting, the only things a watch-scope connection may then type.
+        const presets = normalizePresets(m.presets);
+        if (!presets) throw new ClientError("presets must be a list of strings");
+        if (typeof m.promptAnswers !== "boolean") throw new ClientError("promptAnswers must be a boolean");
+        const p = this.watchPolicy.setPolicy(c.deviceId!, presets, m.promptAnswers);
+        audit("watch.policy", { deviceId: c.deviceId, presets: presets.length, promptAnswers: m.promptAnswers });
+        return this.reply(c, m, { presets: p.presets, promptAnswers: p.promptAnswers, recentFolders: p.recentFolders });
       }
       case "tab.account": {
         // Tab details: the only place the email goes on the wire.
@@ -1319,7 +1334,7 @@ export class BridgeServer {
   get machine(): { id: string; name: string; os: string; backend: string; features: string[]; desktopHost?: string; providers: ReturnType<typeof providersHello> } {
     // Full-desktop fallback: only while Screen Sharing listens, and only the bridge's own tailnet name.
     const desktopHost = this.dnsName && this.desktop?.available() ? this.dnsName : "";
-    return { ...this.machineRef, os: process.platform, backend: this.cfg.backend, ...(desktopHost ? { desktopHost } : {}), features: [...(desktopHost ? ["takeover.desktop"] : []), ...(IS_MAC ? ["mac.clipboard", "mac.open", "mac.screenshot", "keepAwake"] : []), "accounts", "usage", "resume", "replies", ...(this.iterm.nestedGroups ? ["groups.nest"] : []), ...(this.health?.available ? ["health"] : []), ...(this.takeover ? ["takeover"] : []), ...(typeof this.agent?.brief === "function" ? ["brief"] : []), ...(this.hooks?.listening ? ["hooks"] : []), ...(this.voice.available() ? ["voice"] : []), ...(keyFileProblem() === null ? ["stt"] : []), ...(hasPrompts() ? ["prompts"] : []), "providers"], providers: providersHello(installedProvidersCached()) };
+    return { ...this.machineRef, os: process.platform, backend: this.cfg.backend, ...(desktopHost ? { desktopHost } : {}), features: [...(desktopHost ? ["takeover.desktop"] : []), ...(IS_MAC ? ["mac.clipboard", "mac.open", "mac.screenshot", "keepAwake"] : []), "accounts", "usage", "resume", "replies", "push.prompt", "watch.policy", ...(this.iterm.nestedGroups ? ["groups.nest"] : []), ...(this.health?.available ? ["health"] : []), ...(this.takeover ? ["takeover"] : []), ...(typeof this.agent?.brief === "function" ? ["brief"] : []), ...(this.hooks?.listening ? ["hooks"] : []), ...(this.voice.available() ? ["voice"] : []), ...(keyFileProblem() === null ? ["stt"] : []), ...(hasPrompts() ? ["prompts"] : []), "providers"], providers: providersHello(installedProvidersCached()) };
   }
 
   /**
@@ -1399,7 +1414,7 @@ export class BridgeServer {
    * git work tree strictly below a configured root is auto-trusted in ~/.claude.json first (trust.ts),
    * anywhere else (and always when auto-trust is off, the default) Claude's own trust prompt shows. Every start, refusal, failure and auto-trust is audited.
    */
-  private async startAgent(sid: string, c: Conn, provider: ProviderId, account: Account, resume = false): Promise<{ trusted: boolean; cwd: string | null; account: string; resume: boolean; provider: ProviderId; resumed?: "tab" | "folder" }> {
+  private async startAgent(sid: string, c: Conn, provider: ProviderId, account: Account, resume = false, requestedCwd?: string): Promise<{ trusted: boolean; cwd: string | null; account: string; resume: boolean; provider: ProviderId; resumed?: "tab" | "folder" }> {
     // Claude keeps its audit names, the other CLIs log agent.start with the provider (ROUND8 B).
     const ev = provider === "claude" ? "claude.start" : "agent.start";
     const tag = provider === "claude" ? {} : { provider };
@@ -1422,6 +1437,10 @@ export class BridgeServer {
     // the kernel decides: the tab's own shell must lead the tty's foreground process group.
     const shellBad = claudeStartRefusal(job, proc && { isTabShell: proc.ppid === Number(rp) && realShell(proc), inFront: proc.foreground, sameUser: proc.uid === process.getuid?.() });
     if (shellBad) refuse(shellBad);
+    // The watch starts Claude only where the iPhone itself started it lately (the real folder, read from the kernel).
+    if (c.scope === "watch" && !this.watchPolicy.isRecentFolder(c.deviceId, proc!.cwd)) {
+      refuse({ code: "E_NEEDS_FACE_ID", message: "the watch can only start Claude in a folder you used from the iPhone recently" });
+    }
     // Trust goes into the account's own .claude.json (CLAUDE_CONFIG_DIR moves it there). Codex and
     // agy keep their own folder trust prompts: Pajama never writes their trust lists.
     // Off unless config.json `autoTrust` turns it on (roots, excludes and owners all come from there).
@@ -1445,7 +1464,7 @@ export class BridgeServer {
       // transcript in this account), not the folder's newest one from some other terminal.
       const own = resume && provider === "claude" ? this.lastClaude.resumable(sid, account.dir ?? path.join(os.homedir(), ".claude")) : null;
       resumed = own ? "tab" : resume ? "folder" : undefined;
-      await this.iterm.sendText(sid, agentCommand(provider, account, { resume, resumeId: own?.id, resumeCwd: own && own.cwd !== proc!.cwd ? own.cwd : null }) + "\r");
+      await this.iterm.sendText(sid, agentCommand(provider, account, { resume, resumeId: own?.id, resumeCwd: own && own.cwd !== proc!.cwd ? own.cwd : null, permissionMode: this.cfg.claudePermissionMode }) + "\r");
       this.claudeStarted.set(sid, Date.now());
       // agy and the Gemini CLI have no accounts: nothing to show until detection runs.
       if (PROVIDERS[provider].accountEnv) this.sessionAccounts.set(sid, { account: account.id, label: account.label, at: Date.now(), seen: false });
@@ -1455,6 +1474,10 @@ export class BridgeServer {
       throw e;
     }
     audit(ev, { deviceId: c.deviceId, sessionId: sid, account: account.id, resume, ...tag, cwd, trusted: t.trusted, ...(t.trusted ? {} : { why: t.reason }) });
+    // A Claude start behind Face ID makes its folder one the watch may start Claude in later.
+    if (c.scope !== "watch" && provider === "claude" && c.deviceId) {
+      try { this.watchPolicy.addRecentFolders(c.deviceId, [proc!.cwd, cwd, requestedCwd]); } catch (e) { log.warn("watch recent folders not saved", { err: String((e as Error)?.message ?? e) }); }
+    }
     return { trusted: t.trusted, cwd, account: account.id, resume, provider, ...(resumed ? { resumed } : {}) };
   }
 
@@ -1492,9 +1515,23 @@ export class BridgeServer {
     return { id: e.account, label: e.label, plan: null, color: null };
   }
 
-  private async requireClaudeTarget(sid: string, m: Req): Promise<void> {
+  private async requireClaudeTarget(sid: string, m: Req, c: Conn): Promise<void> {
     const bad = checkClaudeOpts(m.requireClaude, m.expect, m.dialogHash);
     if (bad) throw new ClientError(bad.message, bad.code);
+    // A Yes or No from a notification: bound to the exact prompt the bridge alerted (hash taken when
+    // the push was sent), a single option digit or Esc only.
+    const viaPush = m.via === "push";
+    if (viaPush) {
+      const answer = m.t === "input" ? typeof m.text === "string" && /^[1-9]$/.test(m.text) : m.key === "esc";
+      if (m.expect !== "waiting" || !answer) throw new ClientError("E_OPTION_REFUSED: a notification can only pick an option or press Esc", "E_OPTION_REFUSED");
+      const pushed = this.push.pushedPrompt(sid);
+      if (!pushed || pushed.hash !== String(m.dialogHash).toLowerCase()) {
+        audit("input.refused", { why: "push prompt changed", sessionId: sid });
+        throw new ClientError("E_TARGET_CHANGED: the prompt changed since the notification", "E_TARGET_CHANGED");
+      }
+    }
+    // Picking an option without the app open (notification, watch key): read-only prompts only.
+    const readOnlyOnly = m.t === "input" && m.expect === "waiting" && (viaPush || c.scope === "watch");
     if (!(await claudeTargetOk((s) => this.provenance.isClaudeFresh(s), sid, m.requireClaude))) {
       audit("input.refused", { why: "target not verified claude", sessionId: sid });
       throw new ClientError("E_TARGET_CHANGED: this pane is no longer a verified Claude Code session", "E_TARGET_CHANGED");
@@ -1520,6 +1557,10 @@ export class BridgeServer {
         if (!v.ok) {
           audit("input.refused", { why: v.code, sessionId: sid });
           throw new ClientError(v.message, v.code);
+        }
+        if (readOnlyOnly && !promptInfo(screen)?.readOnly) {
+          audit("input.refused", { why: "not read-only", sessionId: sid, scope: c.scope, via: viaPush ? "push" : "watch" });
+          throw new ClientError("E_OPEN_TO_APPROVE: Open Clusty to approve this prompt", "E_OPEN_TO_APPROVE");
         }
       }
     }
@@ -1768,6 +1809,7 @@ export class BridgeServer {
       this.preview?.revokeDevice(id);
       this.uploads.abort(id);
       this.push.revokeDevice(id);
+      this.watchPolicy.revoke(id);
       this.screenshots?.revokeDevice(id);
       this.macChallenges.revokeDevice(id);
       this.takeover?.revokeDevice(id);

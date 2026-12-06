@@ -13,14 +13,15 @@ const code = path.join(home, "code");
 const cj = path.join(home, ".claude.json");
 fs.mkdirSync(path.join(code, "proj", "sub"), { recursive: true });
 fs.mkdirSync(path.join(code, "proj", ".git"));
-fs.writeFileSync(path.join(code, "proj", ".git", "config"), "[core]\n\tbare = false\n"); // local only: his own
+const OWN_CONFIG = '[remote "origin"]\n\turl = git@github.com:TheXik/x.git\n';
+fs.writeFileSync(path.join(code, "proj", ".git", "config"), OWN_CONFIG); // his own remote
 fs.mkdirSync(path.join(code, "work", "lib", "src"), { recursive: true });
 fs.writeFileSync(path.join(code, "work", "lib", ".git"), "gitdir: elsewhere\n"); // worktree style .git file
 // Excluded folders: real repos inside, so only the exclusion refuses them.
 for (const d of ["oss", "archive", "ossfoo"]) {
   fs.mkdirSync(path.join(code, d, "repo", "src"), { recursive: true });
   fs.mkdirSync(path.join(code, d, "repo", ".git"));
-  fs.writeFileSync(path.join(code, d, "repo", ".git", "config"), "[core]\n\tbare = false\n");
+  fs.writeFileSync(path.join(code, d, "repo", ".git", "config"), OWN_CONFIG);
 }
 fs.symlinkSync(path.join(code, "oss", "repo"), path.join(code, "proj", "vendored")); // symlink into oss from a trusted repo
 fs.mkdirSync(path.join(home, "code-evil"));
@@ -94,7 +95,7 @@ test("autoTrust is off by default: no roots, refused, nothing written", () => {
   assert.equal(fs.readFileSync(cj, "utf8"), before, "file untouched");
 });
 
-test("autoTrust with default owners: only repos without a remote", () => {
+test("autoTrust: a remote under a configured owner is required, no remote or no owner refused", () => {
   seed();
   const mine = path.join(code, "mine-remote");
   fs.mkdirSync(path.join(mine, ".git"), { recursive: true });
@@ -102,7 +103,38 @@ test("autoTrust with default owners: only repos without a remote", () => {
   const r = autoTrust(mine, { roots: [code], claudeJson: cj });
   assert.equal(r.trusted, false, "a remote under nobody's configured owner");
   assert.equal(autoTrust(mine, { roots: [code], claudeJson: cj, owners: ["TheXik"] }).trusted, true, "the configured owner");
-  assert.equal(autoTrust(path.join(code, "proj"), { roots: [code], claudeJson: cj }).trusted, true, "local only repo");
+  const local = path.join(code, "local-only");
+  fs.mkdirSync(path.join(local, ".git"), { recursive: true });
+  fs.writeFileSync(path.join(local, ".git", "config"), "[core]\n\tbare = false\n");
+  const before = fs.readFileSync(cj, "utf8");
+  assert.deepEqual(autoTrust(local, opts), { trusted: false, path: local, reason: "repo has no remote, Claude asks for trust itself" }, "git init or an unzipped starter");
+  assert.equal(autoTrust(local, { roots: [code], claudeJson: cj }).trusted, false, "no remote, no owner");
+  assert.equal(fs.readFileSync(cj, "utf8"), before, "nothing written for a refused repo");
+});
+
+test("autoTrust: forks and .git files are refused, only a real .git folder counts", () => {
+  seed();
+  const before = fs.readFileSync(cj, "utf8");
+  // A fork: origin is his, upstream is the original owner.
+  const fork = path.join(code, "fork");
+  fs.mkdirSync(path.join(fork, ".git"), { recursive: true });
+  fs.writeFileSync(path.join(fork, ".git", "config"), '[remote "origin"]\n\turl = git@github.com:TheXik/lib.git\n[remote "upstream"]\n\turl = https://github.com/someone/lib.git\n');
+  assert.equal(autoTrust(fork, opts).trusted, false, "fork with its upstream");
+  // A worktree of his own repo: .git is a file. Refused even though the main repo would pass.
+  const wtGit = path.join(code, "proj", ".git", "worktrees", "wt");
+  fs.mkdirSync(wtGit, { recursive: true });
+  fs.writeFileSync(path.join(wtGit, "commondir"), "../..\n");
+  const wt = path.join(code, "wt");
+  fs.mkdirSync(wt);
+  fs.writeFileSync(path.join(wt, ".git"), `gitdir: ${wtGit}\n`);
+  assert.deepEqual(autoTrust(wt, opts), { trusted: false, path: wt, reason: "repo has no .git folder of its own, Claude asks for trust itself" });
+  // A .git symlink to his own repo's .git folder.
+  const linked = path.join(code, "linked");
+  fs.mkdirSync(linked);
+  fs.symlinkSync(path.join(code, "proj", ".git"), path.join(linked, ".git"));
+  assert.equal(autoTrust(linked, opts).trusted, false, ".git symlink");
+  assert.equal(fs.readFileSync(cj, "utf8"), before, "nothing written");
+  assert.equal(autoTrust(path.join(code, "proj"), opts).trusted, true, "his own repo still passes");
 });
 
 test("autoTrust over several roots: outside all refused, an excluded folder in any root refused", async () => {
@@ -206,10 +238,10 @@ test("a held lock that never frees: refused, file untouched. A stale lock is bro
 
 test("concurrent writers in separate processes: every folder ends up trusted, no field lost", async () => {
   seed();
-  const dirs = Array.from({ length: 6 }, (_, i) => { const d = path.join(code, `c${i}`); fs.mkdirSync(path.join(d, ".git"), { recursive: true }); fs.writeFileSync(path.join(d, ".git", "config"), ""); return d; });
+  const dirs = Array.from({ length: 6 }, (_, i) => { const d = path.join(code, `c${i}`); fs.mkdirSync(path.join(d, ".git"), { recursive: true }); fs.writeFileSync(path.join(d, ".git", "config"), OWN_CONFIG); return d; });
   const mod = path.join(path.dirname(fileURLToPath(import.meta.url)), "../src/server/trust.ts");
   const run = (d: string) => new Promise<void>((resolve, reject) => {
-    const p = spawn(process.execPath, ["-e", `import(${JSON.stringify(mod)}).then(m=>{const r=m.autoTrust(${JSON.stringify(d)},{roots:[${JSON.stringify(code)}],claudeJson:${JSON.stringify(cj)}});process.exit(r.trusted?0:1)})`], { stdio: "inherit" });
+    const p = spawn(process.execPath, ["-e", `import(${JSON.stringify(mod)}).then(m=>{const r=m.autoTrust(${JSON.stringify(d)},{roots:[${JSON.stringify(code)}],claudeJson:${JSON.stringify(cj)},owners:["TheXik"]});process.exit(r.trusted?0:1)})`], { stdio: "inherit" });
     p.on("exit", (c) => (c === 0 ? resolve() : reject(new Error(`writer for ${d} failed`))));
   });
   await Promise.all(dirs.map(run));
@@ -221,7 +253,7 @@ test("concurrent writers in separate processes: every folder ends up trusted, no
 
 test.after(() => fs.rmSync(home, { recursive: true, force: true }));
 
-test("auto-trust only his own repos: no remote or every remote under his GitHub owner", async () => {
+test("auto-trust only his own repos: at least one remote, every remote under his GitHub owner", async () => {
   const { githubOwner, ownRepo } = await import("../src/server/trust.ts");
   assert.equal(githubOwner("git@github.com:TheXik/clusty.git"), "TheXik");
   assert.equal(githubOwner("https://github.com/cinconko/clusterbusters.git"), "cinconko");
@@ -234,7 +266,7 @@ test("auto-trust only his own repos: no remote or every remote under his GitHub 
     fs.writeFileSync(path.join(d, ".git", "config"), config);
     return d;
   };
-  assert.deepEqual(ownRepo(repo("local", "[core]\n\tbare = false\n")), { ok: true }, "no remote = local only");
+  assert.deepEqual(ownRepo(repo("local", "[core]\n\tbare = false\n"), ["TheXik"]), { ok: false, reason: "repo has no remote, Claude asks for trust itself" }, "no remote = refused");
   const own = ["TheXik"];
   assert.deepEqual(ownRepo(repo("mine", '[remote "origin"]\n\turl = git@github.com:TheXik/a.git\n'), own), { ok: true });
   assert.equal(ownRepo(path.join(base, "mine")).ok, false, "no owner configured: a remote is never his own");

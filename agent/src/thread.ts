@@ -35,6 +35,8 @@ interface State {
   threadId: string;
   sdkSessionId: string | null;
   influenced: boolean;
+  /** Set by builds where `influenced` is sticky per model context. Older builds cleared it every turn. */
+  sticky?: true;
   nextSeq: number;
 }
 
@@ -66,7 +68,12 @@ export class ThreadStore {
     this.state = loaded ?? this.fresh();
     this.loadItems();
     // Items without a readable state: the old context may hold terminal output, stay strict.
-    if (!loaded && this.items.size) this.markInfluenced();
+    // A state from a build that cleared the flag every turn says nothing about the context either.
+    if ((!loaded || !loaded.sticky) && this.items.size) this.markInfluenced();
+    if (loaded && !loaded.sticky) {
+      this.state.sticky = true;
+      this.saveState();
+    }
     this.pruneArchives();
   }
 
@@ -125,7 +132,7 @@ export class ThreadStore {
   }
 
   private fresh(): State {
-    const s: State = { threadId: randomUUID(), sdkSessionId: null, influenced: false, nextSeq: 1 };
+    const s: State = { threadId: randomUUID(), sdkSessionId: null, influenced: false, sticky: true, nextSeq: 1 };
     this.state = s;
     this.saveState();
     return s;
@@ -142,6 +149,7 @@ export class ThreadStore {
         sdkSessionId: typeof j.sdkSessionId === 'string' && j.sdkSessionId ? j.sdkSessionId : null,
         // Unknown means influenced: a damaged state file must not lower approval tiers.
         influenced: j.influenced !== false,
+        ...(j.sticky === true ? { sticky: true as const } : {}),
         nextSeq: j.nextSeq,
       };
     } catch {

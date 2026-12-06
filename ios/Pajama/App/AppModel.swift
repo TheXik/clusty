@@ -385,6 +385,7 @@ final class AppModel {
             if link.features.contains("usage") { Task { await loadUsage(link) } }
             if link.features.contains(BridgeFeature.health) { Task { await loadHealth(link) } }
             if link.features.contains(BridgeFeature.brief) { Task { await loadBrief(link) } }
+            syncWatchPolicy(link)
         case let .tree(t): apply(t, to: link)
         case let .frame(f):
             link.latestFrames[f.sessionId] = f
@@ -1100,6 +1101,17 @@ final class AppModel {
         CustomReplies.save(list)
         customReplies = CustomReplies.load()
         watch.customReplies = customReplies
+        for l in links { syncWatchPolicy(l) }
+    }
+
+    /// Registers the quick replies and the prompt-answers setting with a bridge that enforces them on
+    /// the watch's connection ("watch.policy", security audit finding 1). Only over a Face ID (full-scope)
+    /// connection: after every auth (hello) and whenever either setting changes.
+    private func syncWatchPolicy(_ link: MachineLink) {
+        guard !isMock, link.features.contains(BridgeFeature.watchPolicy),
+              let bridge = link.bridge as? BridgeClient, !bridge.watchScoped else { return }
+        let req = WatchPolicyRule.request(presets: customReplies, promptAnswers: watchPromptAnswers)
+        Task { _ = try? await bridge.request(req) }
     }
 
     /// Turning it on needs a fresh Face ID (never the reused unlock). Turning it off never asks.
@@ -1132,15 +1144,21 @@ final class AppModel {
         watchPromptAnswers = on
         watch.allowPromptAnswers = on
         if !isMock { ApprovalNotifier.registerCategories(promptAnswers: on) }
+        for l in links { syncWatchPolicy(l) }
     }
 
-    /// A watch quick reply as a request (primary machine), so a refusal (`E_TARGET_CHANGED`) reaches the watch.
-    /// Yes or No from a "A terminal needs you" notification (phone or watch, device unlocked). Reads the
-    /// pane fresh, parses Claude's dialog like the watch does, and answers with its hash, so the bridge
-    /// refuses if the prompt changed. Only Yes and No, never "don't ask again". Returns an error or nil.
+    /// Yes or No from a "A terminal needs you" notification (phone or watch, device unlocked). Yes only for
+    /// an alert that carries the alerted prompt's hash (bridge "push.prompt") and, when the sealed push
+    /// named the tool, only for a read-only one (PromptPush). Reads the pane fresh, parses Claude's dialog
+    /// like the watch does, and answers only while that dialog still has the alerted hash, sending that
+    /// hash with `via: "push"`, so the bridge refuses a prompt that changed or is not read-only. Without a
+    /// pushed hash (older bridge) only No is sent, with the hash of the dialog on screen. Only Yes and No,
+    /// never "don't ask again". Returns an error or nil.
     func answerPrompt(_ ref: PushRef, yes: Bool) async -> String? {
         guard watchPromptAnswers else { return "Turn on Answer Claude prompts from watch in Clusty settings." }
         guard let machineId = ref.machineId, let sid = ref.sessionId else { return "This alert names no pane." }
+        let alerted = PromptAnswerRule.alertedHash(ref)
+        if yes && !PromptAnswerRule.mayAnswerYes(ref) { return PromptPush.openToApprove + "." }
         // In the background only the watch's machine can connect (watch key). In the foreground any can.
         let link: MachineLink?
         if UIApplication.shared.applicationState == .active {
@@ -1152,18 +1170,26 @@ final class AppModel {
         do {
             let rows = try await screenRows(sid, on: link)
             guard let dialog = PromptMenu.parseDialog(rows) else { return "Claude is not asking anymore, or the prompt does not fit. Open Clusty." }
+            if let alerted, dialog.hash != alerted { return "The prompt changed. Nothing was sent." }
+            let hash = alerted ?? dialog.hash
+            let via = alerted != nil && link.features.contains(BridgeFeature.pushPrompt) ? "push" : nil
             if yes {
                 guard let opt = dialog.answerable.first(where: { $0.text == "Yes" }) else { return "This prompt has no plain Yes. Open Clusty." }
-                _ = try await bridge.request(.input(sessionId: sid, text: String(opt.number), requireClaude: true, expect: WatchExpect.waiting, dialogHash: dialog.hash))
+                _ = try await bridge.request(.input(sessionId: sid, text: String(opt.number), requireClaude: true, expect: WatchExpect.waiting, dialogHash: hash, via: via))
             } else {
-                _ = try await bridge.request(.key(sessionId: sid, key: .esc, requireClaude: true, expect: WatchExpect.waiting, dialogHash: dialog.hash))
+                _ = try await bridge.request(.key(sessionId: sid, key: .esc, requireClaude: true, expect: WatchExpect.waiting, dialogHash: hash, via: via))
             }
             return nil
         } catch {
-            return (error as? BridgeError)?.code == "E_TARGET_CHANGED" ? "The prompt changed. Nothing was sent." : error.localizedDescription
+            switch (error as? BridgeError)?.code {
+            case "E_TARGET_CHANGED": return "The prompt changed. Nothing was sent."
+            case "E_OPEN_TO_APPROVE": return PromptPush.openToApprove + "."
+            default: return error.localizedDescription
+            }
         }
     }
 
+    /// A watch quick reply as a request (primary machine), so a refusal (`E_TARGET_CHANGED`) reaches the watch.
     private func quickReply(_ session: String, _ req: ClientRequest, machineId: String) async {
         guard let link = await watchLink(machineId) else {
             watch.quickReplyFailed(sessionId: session, code: "The watch follows another machine now. Nothing was sent.")

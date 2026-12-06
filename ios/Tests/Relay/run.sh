@@ -15,6 +15,7 @@ xcrun swiftc -swift-version 6 -default-isolation MainActor \
   Pajama/Relay/Noise.swift \
   Pajama/Relay/RelayKeys.swift \
   Pajama/Relay/RelayPush.swift \
+  Pajama/Relay/PromptPush.swift \
   Pajama/Relay/RelaySession.swift \
   Pajama/Pairing/PairingInfo.swift \
   Pajama/Security/Keychain.swift \

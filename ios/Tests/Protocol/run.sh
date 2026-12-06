@@ -8,12 +8,14 @@ out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 xcrun swiftc -swift-version 6 -default-isolation MainActor \
   Pajama/Net/Protocol.swift \
+  Pajama/Relay/PromptPush.swift \
   Pajama/Pairing/PairingInfo.swift \
   Pajama/Security/Keychain.swift \
   Pajama/Security/WireSign.swift \
   Pajama/Security/DeviceKey.swift \
   Pajama/WatchRelay/WatchWire.swift \
   Pajama/App/QuickReplyRule.swift \
+  Pajama/WatchRelay/CustomReplies.swift \
   Pajama/App/ClaudeRecents.swift \
   Pajama/YapLord/YapThread.swift \
   Pajama/Takeover/TakeoverInput.swift \

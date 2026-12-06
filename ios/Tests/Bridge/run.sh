@@ -9,6 +9,7 @@ trap 'rm -rf "$out"' EXIT
 xcrun swiftc -swift-version 6 -default-isolation MainActor \
   -enable-upcoming-feature NonisolatedNonsendingByDefault -enable-upcoming-feature InferIsolatedConformances \
   Pajama/Net/Protocol.swift \
+  Pajama/Relay/PromptPush.swift \
   Pajama/Net/BridgeClient.swift \
   Pajama/Pairing/PairingInfo.swift \
   Pajama/Security/Keychain.swift \

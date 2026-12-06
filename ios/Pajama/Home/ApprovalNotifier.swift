@@ -25,20 +25,26 @@ enum ApprovalNotifier {
         await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .notDetermined
     }
 
-    /// "A terminal needs you" alerts carry category CLAUDE_PROMPT. With "Answer Claude prompts from watch"
-    /// on, it gets Yes and No, on the phone and on the watch (the watch shows the phone's actions).
-    /// Both need the device unlocked. Off: the alert has no buttons.
-    static let promptCategory = "CLAUDE_PROMPT"
+    /// "A terminal needs you" alerts. CLAUDE_PROMPT: a read-only prompt with its hash, Yes and No (with
+    /// "Answer Claude prompts from watch" on) plus "Open Clusty". CLAUDE_PROMPT_OPEN: only "Open Clusty".
+    /// For relay pushes the Notification Service Extension picks the category itself (PromptPush), so an
+    /// older bridge's CLAUDE_PROMPT without prompt details ends up as CLAUDE_PROMPT_OPEN. Yes and No both
+    /// need the device unlocked, and a Yes without the alerted hash is never sent (AppModel.answerPrompt).
+    static let promptCategory = PromptPush.category
+    static let openPromptCategory = PromptPush.openCategory
     static let yesAction = "prompt.yes"
     static let noAction = "prompt.no"
+    static let openAction = "prompt.open"
 
     static func registerCategories(promptAnswers: Bool) {
-        let actions = promptAnswers ? [
+        let open = UNNotificationAction(identifier: openAction, title: "Open Clusty", options: [.foreground, .authenticationRequired])
+        let answers = promptAnswers ? [
             UNNotificationAction(identifier: yesAction, title: "Yes", options: [.authenticationRequired]),
             UNNotificationAction(identifier: noAction, title: "No", options: [.authenticationRequired, .destructive]),
         ] : []
-        let prompt = UNNotificationCategory(identifier: promptCategory, actions: actions, intentIdentifiers: [])
-        UNUserNotificationCenter.current().setNotificationCategories([prompt])
+        let prompt = UNNotificationCategory(identifier: promptCategory, actions: answers + [open], intentIdentifiers: [])
+        let openOnly = UNNotificationCategory(identifier: openPromptCategory, actions: [open], intentIdentifiers: [])
+        UNUserNotificationCenter.current().setNotificationCategories([prompt, openOnly])
     }
 
     /// A plain local notification, for when a Yes or No from a notification could not be delivered.
@@ -107,7 +113,9 @@ final class PajamaAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard let ref = PushRef.from(userInfo: response.notification.request.content.userInfo) else { return }
         let action = response.actionIdentifier
-        if action == ApprovalNotifier.yesAction || action == ApprovalNotifier.noAction {
+        let category = response.notification.request.content.categoryIdentifier
+        if (action == ApprovalNotifier.yesAction || action == ApprovalNotifier.noAction)
+            && category == ApprovalNotifier.promptCategory {
             // Runs in the background: iOS keeps the app alive until this returns.
             let yes = action == ApprovalNotifier.yesAction
             let error: String? = await MainActor.run { PushRoute.answer(ref, yes: yes) }.value

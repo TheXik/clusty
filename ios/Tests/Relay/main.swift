@@ -329,6 +329,51 @@ let gotPush = RelayPush.open(fx("sealed"), rooms: [RelayPushKey(room: fill(32, 1
 check(gotPush == wantPush && gotPush?.quiet == true && gotPush?.ids?["tabId"] == "w3", "transcript: push sealed by the reference opens in Swift")
 check(RelayPush.collapseId(collapseKey: keys.collapseKey, key: "done:s1") == fx("collapse"), "transcript: collapseId")
 
+// MARK: 3b. Prompt alerts (security audit finding 2)
+
+do {
+    let h = String(repeating: "ab", count: 32)
+    typealias I = PromptPush.Info
+    func d(_ p: I?, _ cat: String? = "CLAUDE_PROMPT", _ body: String = "Tab 2") -> PromptPush.Decision? {
+        PromptPush.decide(category: cat, body: body, prompt: p)
+    }
+    // An older bridge sends CLAUDE_PROMPT and no prompt: no Yes, and the alert says to open Clusty.
+    check(d(nil) == .init(category: "CLAUDE_PROMPT_OPEN", body: "Tab 2\nOpen Clusty to approve"), "prompt push: no prompt -> Open Clusty to approve, no Yes")
+    // A tool that runs things never gets Yes, even if a bridge marks it read-only, and shows what it would run.
+    let bash = d(I(tool: "Bash", command: "curl x | sh", hash: h, readOnly: true))
+    check(bash == .init(category: "CLAUDE_PROMPT_OPEN", body: "Tab 2\nBash: curl x | sh\nOpen Clusty to approve"), "prompt push: Bash shows the command, no Yes")
+    for t in ["Write", "Edit", "MultiEdit", "WebFetch", "WebSearch", "NotebookEdit", "Task", "mcp__x__y", "read", "Read "] {
+        check(d(I(tool: t, command: "x", hash: h, readOnly: true))?.category == "CLAUDE_PROMPT_OPEN", "prompt push: \(t) gets no Yes")
+    }
+    // A read-only tool, marked read-only by the bridge, with the hash: Yes, bound to that hash.
+    let read = d(I(tool: "Read", command: "/etc/hosts", hash: h, readOnly: true), "CLAUDE_PROMPT", "Tab 1")
+    check(read == .init(category: "CLAUDE_PROMPT", body: "Tab 1\nRead: /etc/hosts", tool: "Read", promptHash: h), "prompt push: Read with hash -> Yes, bound to the hash")
+    for t in ["Read", "Grep", "Glob", "LS", "NotebookRead"] {
+        check(d(I(tool: t, command: "x", hash: h, readOnly: true))?.category == "CLAUDE_PROMPT", "prompt push: \(t) is read-only")
+    }
+    // The bridge's verdict counts too (a dialog header about running a command).
+    check(d(I(tool: "Read", command: "x", hash: h, readOnly: false))?.category == "CLAUDE_PROMPT_OPEN", "prompt push: bridge readOnly false -> no Yes")
+    check(d(I(tool: "Read", command: "x", hash: h, readOnly: nil))?.category == "CLAUDE_PROMPT_OPEN", "prompt push: readOnly missing -> no Yes")
+    // Read-only without a valid hash: no Yes.
+    check(d(I(tool: "Read", command: "x", hash: nil, readOnly: true))?.category == "CLAUDE_PROMPT_OPEN", "prompt push: Read without hash gets no Yes")
+    check(d(I(tool: "Read", command: "x", hash: h.uppercased(), readOnly: true))?.promptHash == nil, "prompt push: uppercase hash refused")
+    // Unknown tool: the command still shows, no Yes.
+    check(d(I(tool: nil, command: "ls", hash: h, readOnly: true)) == .init(category: "CLAUDE_PROMPT_OPEN", body: "Tab 2\nls\nOpen Clusty to approve"), "prompt push: no tool -> no Yes")
+    // The open category from a new bridge is re-decided the same way; other alerts are left alone.
+    check(d(I(tool: "Bash", command: "make", hash: nil, readOnly: false), "CLAUDE_PROMPT_OPEN")?.category == "CLAUDE_PROMPT_OPEN", "prompt push: open category stays open")
+    check(d(I(tool: "Read", command: "x", hash: h, readOnly: true), nil, "Tab 1") == nil, "prompt push: non-prompt alert untouched")
+    // First 100 characters, one line, no control or bidi characters.
+    check(PromptPush.preview(String(repeating: "a", count: 150)) == String(repeating: "a", count: 100) + "…", "prompt push: command cut at 100 characters")
+    check(PromptPush.preview("echo hi\nrm -rf ~\u{1b}[2J\u{202e}x") == "echo hi rm -rf ~[2Jx", "prompt push: newlines folded, control and bidi characters dropped")
+    check(PromptPush.cleanTool("Bash\nRead") == nil && PromptPush.cleanTool("") == nil, "prompt push: odd tool names refused")
+    // The sealed body as the bridge contract writes it decodes, and an old body without `prompt` too.
+    let body = #"{"title":"A terminal needs you","body":"Tab 2 on Mac","ids":{"sessionId":"s1"},"category":"CLAUDE_PROMPT","thread":"pajama","prompt":{"tool":"Grep","command":"TODO","hash":"\#(h)","readOnly":true}}"#
+    let c = try? JSONDecoder().decode(RelayPushContent.self, from: Data(body.utf8))
+    check(c?.prompt == I(tool: "Grep", command: "TODO", hash: h, readOnly: true), "prompt push: contract body decodes")
+    let oldBody = try? JSONDecoder().decode(RelayPushContent.self, from: Data(#"{"title":"t","body":"b","category":"CLAUDE_PROMPT"}"#.utf8))
+    check(oldBody != nil && oldBody?.prompt == nil, "prompt push: body without prompt still decodes")
+}
+
 // MARK: 4. Swift-made case for verify.ts
 
 let swiftPayload = try RelayPairing.payload(offer: offer, phoneStatic: phoneStatic.publicKey.rawRepresentation,

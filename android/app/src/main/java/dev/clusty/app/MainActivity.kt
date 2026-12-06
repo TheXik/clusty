@@ -2,6 +2,7 @@ package dev.clusty.app
 
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -22,6 +23,8 @@ class MainActivity : FragmentActivity(), BiometricHost {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Terminal text and approval cards stay out of screenshots, screen recordings and the Recents thumbnail.
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         model.biometric = this
         setContent { ClustyApp(model) }
     }

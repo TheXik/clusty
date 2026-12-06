@@ -5,7 +5,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { COOKIE_TTL_S, filterSetCookie, PreviewManager, stripHopByHop, stripPreviewCookies } from "../src/server/preview.ts";
+import { COOKIE_TTL_S, filterSetCookie, PreviewManager, sameOrigin, stripHopByHop, stripPreviewCookies } from "../src/server/preview.ts";
 import { WhoisChecker } from "../src/server/tailscale.ts";
 
 // Fake tailscale: every peer is the owner's node "nPHONE".
@@ -58,7 +58,7 @@ test("preview: cookie bound to device + node, 1 h TTL, revocation, stripped cook
   // Live upgrade socket, then revoke devA: cookie stops working and the socket is cut.
   const sock = net.connect(Number(new URL(url).port), "127.0.0.1");
   await new Promise<void>((r) => sock.once("connect", () => r()));
-  sock.write(`GET /ws HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: test\r\nCookie: ${cookie}\r\n\r\n`);
+  sock.write(`GET /ws HTTP/1.1\r\nHost: x\r\nOrigin: ${new URL(url).origin}\r\nConnection: Upgrade\r\nUpgrade: test\r\nCookie: ${cookie}\r\n\r\n`);
   await new Promise<void>((r) => sock.once("data", () => r()));
   const closed = new Promise<void>((r) => sock.once("close", () => r()));
   paired.delete("devA");
@@ -122,7 +122,7 @@ test("preview: a port taken over by another process is refused on every new conn
   assert.equal(r.status, 502);
   assert.match(r.body, /different process/);
   const up = await new Promise<string>((resolve) => {
-    const sk = net.connect(Number(new URL(url).port), "127.0.0.1", () => sk.write(`GET /ws HTTP/1.1\r\nHost: x\r\nConnection: Upgrade\r\nUpgrade: x\r\nCookie: ${cookie}\r\n\r\n`));
+    const sk = net.connect(Number(new URL(url).port), "127.0.0.1", () => sk.write(`GET /ws HTTP/1.1\r\nHost: x\r\nOrigin: ${new URL(url).origin}\r\nConnection: Upgrade\r\nUpgrade: x\r\nCookie: ${cookie}\r\n\r\n`));
     let out = "";
     sk.on("data", (d) => (out += d));
     sk.on("close", () => resolve(out));
@@ -196,4 +196,31 @@ test("hop-by-hop helper keeps Upgrade only when asked", () => {
   assert.deepEqual(stripHopByHop(h), { "x-b": "2" });
   assert.deepEqual(stripHopByHop(h, true), { connection: "Upgrade, x-a", upgrade: "websocket", "x-b": "2" });
   assert.equal(stripPreviewCookies("pajama_preview_1=a; b=2; pajama_preview_3000=c"), "b=2");
+});
+
+test("preview: a WebSocket upgrade needs the proxy's own Origin", async (t) => {
+  const upstream = http.createServer((_q, r) => r.end("dev"));
+  upstream.on("upgrade", (_q, sock) => sock.end("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: x\r\n\r\n"));
+  await new Promise<void>((r) => upstream.listen(0, "127.0.0.1", () => r()));
+  const target = (upstream.address() as net.AddressInfo).port;
+  const pm = new PreviewManager("127.0.0.1", new WhoisChecker(bin, "owner@example.com"), () => true, async () => [111]);
+  t.after(() => { pm.stop(); upstream.close(); upstream.closeAllConnections(); });
+  const url = await pm.open(target, "devA", "127.0.0.1", [111]);
+  const cookie = (await get(url)).setCookie!.split(";")[0];
+  const port = Number(new URL(url).port);
+  const upgrade = (origin: string | null) => new Promise<string>((resolve) => {
+    const sk = net.connect(port, "127.0.0.1", () => sk.write(`GET /ws HTTP/1.1\r\nHost: x\r\n${origin === null ? "" : `Origin: ${origin}\r\n`}Connection: Upgrade\r\nUpgrade: x\r\nCookie: ${cookie}\r\n\r\n`));
+    let out = "";
+    sk.on("data", (d) => (out += d));
+    sk.on("close", () => resolve(out));
+    sk.on("error", () => resolve(out));
+  });
+  assert.match(await upgrade(`http://127.0.0.1:${port}`), /^HTTP\/1\.1 101/, "own origin passes");
+  for (const o of [null, "https://evil.example", `http://127.0.0.1:${port + 1}`, `https://127.0.0.1:${port}`, `http://localhost:${port}`, "null"]) {
+    assert.equal(await upgrade(o), "", `refused: ${o}`);
+  }
+  assert.equal(sameOrigin(`http://127.0.0.1:${port}`, "127.0.0.1", port), true);
+  assert.equal(sameOrigin(["a", "b"], "127.0.0.1", port), false);
+  assert.equal(sameOrigin("http://[fd7a:115c::1]:8080", "fd7a:115c::1", 8080), true, "IPv6 tailnet address");
+  assert.equal(sameOrigin(`http://127.0.0.1:${port}/x`, "127.0.0.1", port), false);
 });

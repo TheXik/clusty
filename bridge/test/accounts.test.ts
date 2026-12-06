@@ -98,14 +98,20 @@ test("a hand-edited registry (bare array, configDir): a quote, control character
 });
 
 test("typed command and trust file per account", () => {
-  assert.equal(claudeCommand({ id: "main", label: "Main", dir: null }), "claude --permission-mode auto");
-  assert.equal(claudeCommand({ id: "w", label: "W", dir: "/Users/x/.claude-accounts/w" }), "CLAUDE_CONFIG_DIR='/Users/x/.claude-accounts/w' claude --permission-mode auto");
+  assert.equal(claudeCommand({ id: "main", label: "Main", dir: null }), "claude --permission-mode default");
+  assert.equal(claudeCommand({ id: "w", label: "W", dir: "/Users/x/.claude-accounts/w" }), "CLAUDE_CONFIG_DIR='/Users/x/.claude-accounts/w' claude --permission-mode default");
   assert.throws(() => claudeCommand({ id: "w", label: "W", dir: "/x/'y" }), (e) => code(e) === "E_ACCOUNT_DIR");
   // ROUND4 resume: `claude --continue`, same prefix, and an unsafe folder still refuses.
-  assert.equal(claudeCommand({ id: "main", label: "Main", dir: null }, { resume: true }), "claude --continue --permission-mode auto");
-  assert.equal(claudeCommand({ id: "main", label: "Main", dir: null }, { resume: false }), "claude --permission-mode auto");
-  assert.equal(claudeCommand({ id: "w", label: "W", dir: "/Users/x/.claude-accounts/w" }, { resume: true }), "CLAUDE_CONFIG_DIR='/Users/x/.claude-accounts/w' claude --continue --permission-mode auto");
+  assert.equal(claudeCommand({ id: "main", label: "Main", dir: null }, { resume: true }), "claude --continue --permission-mode default");
+  assert.equal(claudeCommand({ id: "main", label: "Main", dir: null }, { resume: false }), "claude --permission-mode default");
+  assert.equal(claudeCommand({ id: "w", label: "W", dir: "/Users/x/.claude-accounts/w" }, { resume: true }), "CLAUDE_CONFIG_DIR='/Users/x/.claude-accounts/w' claude --continue --permission-mode default");
   assert.throws(() => claudeCommand({ id: "w", label: "W", dir: "/x/'y" }, { resume: true }), (e) => code(e) === "E_ACCOUNT_DIR");
+  // config.json claude.permissionMode: the listed modes go through, anything else is "default".
+  assert.equal(claudeCommand({ id: "main", label: "Main", dir: null }, { permissionMode: "auto" }), "claude --permission-mode auto");
+  assert.equal(claudeCommand({ id: "main", label: "Main", dir: null }, { resume: true, permissionMode: "plan" }), "claude --continue --permission-mode plan");
+  assert.equal(claudeCommand({ id: "main", label: "Main", dir: null }, { permissionMode: "acceptEdits" }), "claude --permission-mode acceptEdits");
+  assert.equal(claudeCommand({ id: "main", label: "Main", dir: null }, { permissionMode: "bypassPermissions" as never }), "claude --permission-mode default");
+  assert.equal(claudeCommand({ id: "main", label: "Main", dir: null }, { permissionMode: "auto; rm -rf ~" as never }), "claude --permission-mode default");
   assert.equal(claudeJsonFor({ id: "main", label: "Main", dir: null }, "/home/u"), "/home/u/.claude.json");
   assert.equal(claudeJsonFor({ id: "w", label: "W", dir: "/d/w" }, "/home/u"), "/d/w/.claude.json");
   assert.equal(settingsFor({ id: "main", label: "Main", dir: null }, "/home/u"), "/home/u/.claude/settings.json");
@@ -116,12 +122,12 @@ test("auto-trust for an account goes into the account's own .claude.json, never 
   const home = path.dirname(o.home);
   const codeRoot = path.join(home, "code");
   fs.mkdirSync(path.join(codeRoot, "work", "repo", ".git"), { recursive: true });
-  fs.writeFileSync(path.join(codeRoot, "work", "repo", ".git", "config"), "[core]\n\tbare = false\n");
+  fs.writeFileSync(path.join(codeRoot, "work", "repo", ".git", "config"), '[remote "origin"]\n\turl = git@github.com:TheXik/repo.git\n');
   const mainJson = path.join(home, ".claude.json");
   fs.writeFileSync(mainJson, JSON.stringify({ projects: {} }));
   const { account: a } = addAccount("work", undefined, o);
   fs.writeFileSync(claudeJsonFor(a), JSON.stringify({ projects: {}, other: 1 }));
-  const r = autoTrust(path.join(codeRoot, "work", "repo"), { roots: [codeRoot], claudeJson: claudeJsonFor(a, home) });
+  const r = autoTrust(path.join(codeRoot, "work", "repo"), { roots: [codeRoot], claudeJson: claudeJsonFor(a, home), owners: ["TheXik"] });
   assert.equal(r.trusted, true);
   const acc = JSON.parse(fs.readFileSync(claudeJsonFor(a), "utf8"));
   assert.equal(acc.projects[path.join(codeRoot, "work", "repo")].hasTrustDialogAccepted, true);
@@ -129,7 +135,7 @@ test("auto-trust for an account goes into the account's own .claude.json, never 
   assert.deepEqual(JSON.parse(fs.readFileSync(mainJson, "utf8")), { projects: {} }, "main ~/.claude.json untouched");
   // A fresh account before its first run has no .claude.json: no trust, Claude's own prompt shows.
   const { account: b } = addAccount("fresh", undefined, o);
-  const r2 = autoTrust(path.join(codeRoot, "work", "repo"), { roots: [codeRoot], claudeJson: claudeJsonFor(b, home) });
+  const r2 = autoTrust(path.join(codeRoot, "work", "repo"), { roots: [codeRoot], claudeJson: claudeJsonFor(b, home), owners: ["TheXik"] });
   assert.equal(r2.trusted, false);
   assert.ok(!fs.existsSync(claudeJsonFor(b)));
 });

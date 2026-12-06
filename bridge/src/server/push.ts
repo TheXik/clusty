@@ -1,11 +1,14 @@
 // APNs push straight from the bridge (no server in between): HTTP/2 to api.push.apple.com with a
 // .p8 provider token (JWT ES256). Config ~/.pajama/apns.json. Missing config = push disabled (one log line).
-// Notifications carry tab titles only, never screen content.
+// Notifications carry fixed text and tab numbers, never tab titles. The one exception is sealed: a
+// relay phone's "A terminal needs you" also carries the prompt's tool and the first 100 characters
+// of its command, end to end encrypted (the relay, Apple and Google see ciphertext).
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http2 from "node:http2";
 import { paths, writeSecretFile } from "../config.ts";
 import type { Tree } from "../terminal/types.ts";
+import { type PromptInfo, promptInfo } from "./dialog.ts";
 import { audit, log } from "../log.ts";
 
 export type PushKind = "alert" | "liveactivity";
@@ -151,7 +154,16 @@ export interface RelayPushContent {
   category?: string;
   thread?: string;
   quiet?: boolean;
+  /** "A terminal needs you": what Claude asks, sealed for the phone (never in a direct APNs payload). */
+  prompt?: { tool: string | null; command: string; hash: string; readOnly: boolean };
 }
+
+/** The alert category with Yes and No on the phone and watch: only for a read-only prompt. */
+export const PROMPT_CATEGORY = "CLAUDE_PROMPT";
+/** Any other prompt, or one the bridge could not read: no Yes (an older app shows no buttons at all). */
+export const PROMPT_OPEN_CATEGORY = "CLAUDE_PROMPT_OPEN";
+/** A pushed prompt counts for a notification answer this long at most. */
+const PROMPT_TTL_MS = 30 * 60_000;
 
 /** Relay devices get their alerts through their room (encrypted), never through the bridge's own APNs key. */
 export interface RelayPushSink {
@@ -171,6 +183,10 @@ export class PushManager {
   private live = new Map<string, { at: number; timer: NodeJS.Timeout | null; counts: Counts | null }>();
   private lastCounts: Counts | null = null;
   private primed = false;
+  /** Reads a session's visible screen for the prompt details. Null = alerts carry no prompt. */
+  private reader: ((sessionId: string) => Promise<string>) | null = null;
+  /** sessionId -> the prompt last alerted while it waits (cleared when it stops waiting). */
+  private prompts = new Map<string, { info: PromptInfo; at: number }>();
 
   constructor(client: ApnsClient | null, file = paths.pushTokens, now: () => number = Date.now) {
     this.client = client;
@@ -181,6 +197,15 @@ export class PushManager {
   get enabled(): boolean { return !!this.client; }
 
   setRelay(sink: RelayPushSink | null): void { this.relay = sink; }
+
+  setPromptReader(fn: ((sessionId: string) => Promise<string>) | null): void { this.reader = fn; }
+
+  /** The prompt alerted for a session that still waits, for binding a notification answer. */
+  pushedPrompt(sessionId: string): PromptInfo | null {
+    const p = this.prompts.get(sessionId);
+    if (!p || this.now() - p.at > PROMPT_TTL_MS) return null;
+    return p.info;
+  }
 
   private load(): TokenFile {
     try {
@@ -261,7 +286,8 @@ export class PushManager {
   /** `category`: the iOS notification category, "CLAUDE_PROMPT" adds Yes and No buttons on the phone and watch. */
   /** `quiet`: delivered silently (no sound, passive, stays in the list). `thread`: groups them on the lock screen. */
   alert(key: string, title: string, body: string, collapseId?: string, ref?: { sessionId: string; tabId: string }, category?: string,
-    opts: { quiet?: boolean; thread?: string } = {}): void {
+    opts: { quiet?: boolean; thread?: string; prompt?: PromptInfo } = {}): void {
+    const pr = opts.prompt;
     const relayIds = new Set(this.relay?.devices() ?? []);
     if (this.relay) {
       // The same fixed wording and limits, sealed for the phone: the relay, Apple and Google see ciphertext.
@@ -271,6 +297,7 @@ export class PushManager {
         this.relay.send(deviceId, {
           title, body, ...(Object.keys(ids).length ? { ids } : {}), ...(category ? { category } : {}),
           thread: opts.thread ?? "pajama", ...(opts.quiet ? { quiet: true } : {}),
+          ...(pr ? { prompt: { tool: pr.tool, command: pr.command, hash: pr.hash, readOnly: pr.readOnly } } : {}),
         }, collapseId, key.split(":")[0]);
       }
     }
@@ -279,7 +306,8 @@ export class PushManager {
       if (!this.allowAlert(deviceId, key)) continue;
       const sound = opts.quiet ? { "interruption-level": "passive" } : { sound: "default" };
       void this.deliver(deviceId, "alert", {
-        payload: { aps: { alert: { title, body }, ...sound, "thread-id": opts.thread ?? "pajama", ...(category ? { category } : {}) }, ...(ref || this.machine ? { pajama: { ...(ref ?? {}), ...this.ids(), ...(opts.thread === "server" ? { open: "server" } : {}) } } : {}) },
+        // Apple sees this payload: the prompt's hash only (it binds the answer), never its tool or command.
+        payload: { aps: { alert: { title, body }, ...sound, "thread-id": opts.thread ?? "pajama", ...(category ? { category } : {}) }, ...(ref || this.machine ? { pajama: { ...(ref ?? {}), ...this.ids(), ...(opts.thread === "server" ? { open: "server" } : {}), ...(pr ? { promptHash: pr.hash } : {}) } } : {}) },
         priority: 10, collapseId,
       }, key.split(":")[0]);
     }
@@ -293,15 +321,16 @@ export class PushManager {
       const now = s.claude?.status ?? null;
       const prev = this.last.get(s.id);
       this.last.set(s.id, now);
+      if (now !== "waiting") this.prompts.delete(s.id); // its prompt is answered or gone
       if (!this.primed || prev !== "working") continue;
       // Fixed wording only: tab titles are set by programs (OSC 0/2) and must never reach the lock
       // screen. The ids let the app open the right tab, it shows the title itself once unlocked.
       const where = `Tab ${tab.index + 1}${this.on()}`;
       const ref = { sessionId: s.id, tabId: tab.id };
-      if (now === "waiting") this.alert(`waiting:${s.id}`, "A terminal needs you", where, undefined, ref, "CLAUDE_PROMPT");
+      if (now === "waiting") this.promptAlert(s.id, where, ref);
       else if (now === "done") this.alert(`done:${s.id}`, "A task finished", where, "pajama-done", ref);
     }
-    for (const id of this.last.keys()) if (!seen.has(id)) this.last.delete(id);
+    for (const id of this.last.keys()) if (!seen.has(id)) { this.last.delete(id); this.prompts.delete(id); }
     this.primed = true; // the first tree after start only records state, it never alerts
 
     const c = countStatuses(tree);
@@ -312,6 +341,23 @@ export class PushManager {
       const relayIds = new Set(this.relay?.devices() ?? []);
       for (const deviceId of Object.keys(this.load())) if (!relayIds.has(deviceId) && this.load()[deviceId]?.liveactivity) this.liveUpdate(deviceId, c);
     }
+  }
+
+  /**
+   * "A terminal needs you" with the prompt read from the screen now: tool, first 100 characters of
+   * the command and the dialog hash go sealed to relay phones, the hash alone to direct APNs. Yes
+   * and No buttons only for a read-only prompt. A screen that cannot be read still alerts, without them.
+   */
+  private promptAlert(sessionId: string, where: string, ref: { sessionId: string; tabId: string }): void {
+    const send = (info: PromptInfo | null) => {
+      // Answered or gone while the screen was read: nothing to bind an answer to.
+      if (info && this.last.get(sessionId) === "waiting") this.prompts.set(sessionId, { info, at: this.now() });
+      else this.prompts.delete(sessionId);
+      this.alert(`waiting:${sessionId}`, "A terminal needs you", where, undefined, ref,
+        info?.readOnly ? PROMPT_CATEGORY : PROMPT_OPEN_CATEGORY, info ? { prompt: info } : {});
+    };
+    if (!this.reader) { send(null); return; }
+    this.reader(sessionId).then((screen) => send(promptInfo(screen)), () => send(null));
   }
 
   /** At most one Live Activity update per device every 10 s, the newest counts win. */

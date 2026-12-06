@@ -124,15 +124,17 @@ const decisions = (h: ReturnType<typeof harness>) => ({
 });
 
 for (const provider of ['claude', 'openai', 'gemini'] as const) {
-  test(`brain ${provider}: one conversation gives the same gate decisions (tier 2 vs 3, influence reset, read-back)`, async () => {
+  test(`brain ${provider}: one conversation gives the same gate decisions (tier 2 vs 3, sticky influence, read-back)`, async () => {
     const h = harness({ brain: { provider, model: provider === 'claude' ? 'claude-haiku-5-5' : 'mock-model' }, keyFor: ['openai', 'gemini'] });
     for (const u of UTTERANCES) await h.agent.say(u);
     const d = decisions(h);
     assert.equal(d.approvals.length, 2);
-    assert.deepEqual(d.approvals.map((a) => [a.tier, a.influenced]), [[2, false], [3, true]], 'fresh turn tier 2, the turn that read a terminal tier 3');
-    assert.equal(d.approvals[0].readBack, 'Check your phone to approve sending "run the tests" to the SERVER tab.');
+    // The briefing of turn 1 stays in the model context (audit #3): every later turn is influenced.
+    assert.deepEqual(d.approvals.map((a) => [a.tier, a.influenced]), [[2, true], [3, true]], 'his literal words stay tier 2, model-composed text after a read is tier 3');
+    assert.ok(d.approvals[0].warnings.includes('matches what you said'));
+    assert.equal(d.approvals[0].readBack, 'Check your phone to approve sending to the SERVER tab.', 'generic in an influenced context');
     assert.equal(d.approvals[1].readBack, null, 'the card field stays tier 1 and 2');
-    assert.deepEqual(d.readBacks, ['Check your phone to approve sending "run the tests" to the SERVER tab.', 'Check your phone to approve sending to the SERVER tab.'], 'every tier spoken once, generic in the influenced turn');
+    assert.deepEqual(d.readBacks, ['Check your phone to approve sending to the SERVER tab.', 'Check your phone to approve sending to the SERVER tab.'], 'every tier spoken once, generic in the influenced context');
     assert.deepEqual(d.sent.map((c) => (c.op === 'sendText' ? c.text : c.key)), ['run the tests', 'enter', 'fix the db', 'enter']);
     assert.ok(!spoken(h.emitted).includes('ok'), 'model text after a code-spoken briefing stays silent on every brain');
     assert.equal(h.agent.brain().current.provider, provider);

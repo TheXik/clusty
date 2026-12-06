@@ -1,7 +1,9 @@
 # On a version tag (v1.2.3): build clusty for four targets, gate the Linux and macOS binaries with
 # the pty and relay end to end tests, build the Mac app DMGs (Developer ID signed and notarized only
 # when the Apple secrets exist, else ad-hoc and clearly named so), package tarballs and .debs, write
-# SHA256SUMS and the Homebrew files, and upload everything to the GitHub Release. docs/RELEASING.md.
+# SHA256SUMS and the Homebrew files, and upload everything to a draft GitHub Release. Assets are never
+# replaced (no --clobber). SHA256SUMS.sig is NOT made here: the signing key never touches GitHub, the
+# founder signs the draft on his Mac (scripts/sign-release.sh) before publishing. docs/RELEASING.md.
 name: release
 
 on:
@@ -38,9 +40,9 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      # No dependency install scripts run (scripts/ci-install.sh says what it does instead).
       - run: |
-          npm ci --prefix agent
-          npm ci --prefix bridge
+          sh scripts/ci-install.sh
           npm run fetch-proto --prefix bridge
       - name: cross-compile all targets
         working-directory: bridge
@@ -76,8 +78,7 @@ jobs:
           name: binaries
           path: dist
       - run: |
-          npm ci --prefix agent
-          npm ci --prefix bridge
+          sh scripts/ci-install.sh
           chmod +x dist/clusty-*-${{ matrix.target }}
       - name: pty and relay end to end against the release binary
         working-directory: bridge
@@ -195,7 +196,8 @@ jobs:
         run: |
           assets=$(ls dist/clusty-"$VERSION"-*.tar.gz dist/clusty_"$VERSION"_*.deb dist/Clusty-"$VERSION"-macos-*.dmg dist/SHA256SUMS)
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "Clusty $VERSION" --notes "Install: curl -fsSL https://clusty.lukashellesch.com/install.sh | sh" --draft
-          gh release upload "$TAG" $assets --clobber
+          # Never replace an asset that is already there: a rerun on a release with assets fails here.
+          gh release upload "$TAG" $assets
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: homebrew

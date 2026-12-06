@@ -2,9 +2,11 @@
 # Clusty installer for macOS and Linux: one binary, no node, no git checkout.
 #   curl -fsSL https://clusty.lukashellesch.com/install.sh | sh
 #
-# What it does: picks the build for this OS and CPU, downloads it from GitHub Releases, checks its
-# SHA-256 against the release's SHA256SUMS, installs `clusty` to ~/.local/bin, and on Linux writes
-# the systemd user units (it does not start them). Nothing runs as root, nothing outside your home.
+# What it does: picks the build for this OS and CPU, downloads it from GitHub Releases, checks that
+# the release's SHA256SUMS carries a valid signature from the Clusty release key embedded below
+# (ssh-keygen -Y verify, so a hijacked GitHub account cannot ship a binary), checks the build's
+# SHA-256 against it, installs `clusty` to ~/.local/bin, and on Linux writes the systemd user units
+# (it does not start them). Nothing runs as root, nothing outside your home.
 #
 # Environment:
 #   CLUSTY_VERSION=1.2.3      a specific release (default: the latest)
@@ -15,6 +17,11 @@ set -eu
 
 # The one place that names the release host: the public repo TheXik/clusty.
 RELEASES_URL="${CLUSTY_RELEASES_URL:-https://github.com/TheXik/clusty/releases}"
+
+# The release signing key (OpenSSH allowed_signers line). Its private half lives offline on the
+# founder's Mac, never on GitHub. Same key: https://clusty.lukashellesch.com/clusty-release.pub
+# Fingerprint SHA256:I3DdzwFPev1PCxncD9CjXoQ/izQyfB1wSeSVW613LG4
+CLUSTY_RELEASE_SIGNER='clusty-release namespaces="clusty-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIKu3W9QZAkHx5A3JFpOMyrlbgTrHJqr6N5ckVFMwC/6'
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'clusty install: %s\n' "$*" >&2; exit 1; }
@@ -50,6 +57,7 @@ elif command -v shasum >/dev/null 2>&1; then
 else
   die "needs sha256sum or shasum to check the download"
 fi
+command -v ssh-keygen >/dev/null 2>&1 || die "needs ssh-keygen (OpenSSH 8.1 or newer) to check the release signature. Install it (Debian or Ubuntu: sudo apt install openssh-client) and run this again."
 
 tmp="$(mktemp -d 2>/dev/null || mktemp -d -t clusty)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
@@ -62,6 +70,17 @@ else
 fi
 say "Downloading the checksums from $base ..."
 fetch "$base/SHA256SUMS" "$tmp/SHA256SUMS" || die "could not download $base/SHA256SUMS"
+fetch "$base/SHA256SUMS.sig" "$tmp/SHA256SUMS.sig" ||
+  die "this release has no signature ($base/SHA256SUMS.sig is missing). Refusing to install an unsigned release. Nothing was installed."
+printf '%s\n' "$CLUSTY_RELEASE_SIGNER" > "$tmp/allowed_signers"
+if ! ssh-keygen -Y verify -f "$tmp/allowed_signers" -I clusty-release -n clusty-release \
+  -s "$tmp/SHA256SUMS.sig" < "$tmp/SHA256SUMS" > "$tmp/verify.log" 2>&1; then
+  if grep -Eqi 'illegal option|unknown option|usage:' "$tmp/verify.log"; then
+    die "this ssh-keygen cannot check signatures (needs OpenSSH 8.1 or newer, see: ssh -V). Nothing was installed."
+  fi
+  die "the signature on SHA256SUMS does not verify with the Clusty release key. The release may have been tampered with. Nothing was installed."
+fi
+say "Signature OK (Clusty release key SHA256:I3DdzwFPev1PCxncD9CjXoQ/izQyfB1wSeSVW613LG4)."
 line="$(grep -E "  clusty-[0-9A-Za-z.+-]+-$os-$arch\.tar\.gz\$" "$tmp/SHA256SUMS" | head -1 || true)"
 [ -n "$line" ] || die "this release has no build for $os-$arch"
 want="${line%% *}"

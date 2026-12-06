@@ -11,7 +11,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { ensureDir, pajamaHome, writeSecretFile } from "./config.ts";
+import { type ClaudePermissionMode, CLAUDE_PERMISSION_MODES, ensureDir, pajamaHome, writeSecretFile } from "./config.ts";
 import { PROVIDERS, providerCommand, type ProviderId } from "./providers/registry.ts";
 import { COMPILED, repoFile } from "./runtime.ts";
 import { CLAUDE_SESSION_RE } from "./server/lastclaude.ts";
@@ -159,7 +159,7 @@ export function resolveAccount(id: unknown, o: AccountOpts = {}, provider: Provi
 }
 
 /** What the bridge types to start any provider on an account (registry.providerCommand). */
-export function agentCommand(provider: ProviderId, a: Account, opts: { resume?: boolean; resumeId?: string | null; resumeCwd?: string | null } = {}): string {
+export function agentCommand(provider: ProviderId, a: Account, opts: { resume?: boolean; resumeId?: string | null; resumeCwd?: string | null; permissionMode?: ClaudePermissionMode } = {}): string {
   if (provider === "claude") return claudeCommand(a, opts);
   if ((a.provider ?? "claude") !== provider && a.dir !== null) throw new AccountError("E_UNKNOWN_ACCOUNT", "account of another provider");
   try { return providerCommand(provider, a.dir, opts); } catch (e) {
@@ -170,16 +170,18 @@ export function agentCommand(provider: ProviderId, a: Account, opts: { resume?: 
 /**
  * What startClaude types. The dir passed isSafeDir, so single quotes are enough. `resume` continues
  * the pane's own last conversation when `resumeId` (a UUID) is known (`claude --resume <id>`), else
- * the most recent conversation in the folder (`claude --continue`, ROUND4). Sessions start in auto
- * mode, so Claude decides which actions are safe instead of asking the phone for every step.
+ * the most recent conversation in the folder (`claude --continue`, ROUND4). Sessions start in the
+ * configured permission mode (config.json `claude.permissionMode`), "default" unless set: Claude
+ * asks before risky steps. Anything not in CLAUDE_PERMISSION_MODES (bypassPermissions) is "default".
  */
-export function claudeCommand(a: Account, opts: { resume?: boolean; resumeId?: string | null; resumeCwd?: string | null } = {}): string {
+export function claudeCommand(a: Account, opts: { resume?: boolean; resumeId?: string | null; resumeCwd?: string | null; permissionMode?: ClaudePermissionMode } = {}): string {
   const id = opts.resume && opts.resumeId && CLAUDE_SESSION_RE.test(opts.resumeId) ? opts.resumeId : null;
-  const claude = id ? `claude --resume ${id} --permission-mode auto`
-    : opts.resume ? "claude --continue --permission-mode auto" : "claude --permission-mode auto";
+  const mode = (CLAUDE_PERMISSION_MODES as readonly unknown[]).includes(opts.permissionMode) ? opts.permissionMode : "default";
+  const claude = id ? `claude --resume ${id} --permission-mode ${mode}`
+    : opts.resume ? `claude --continue --permission-mode ${mode}` : `claude --permission-mode ${mode}`;
   // The tab's conversation started in another folder (the shell cd'd since): go back there first.
   const cd = id && opts.resumeCwd ? (isSafeDir(opts.resumeCwd) ? `cd '${opts.resumeCwd}' && ` : null) : "";
-  if (cd === null) return claudeCommand(a, { resume: opts.resume });
+  if (cd === null) return claudeCommand(a, { resume: opts.resume, permissionMode: opts.permissionMode });
   if (a.dir === null) return cd + claude;
   if (!isSafeDir(a.dir)) throw new AccountError("E_ACCOUNT_DIR", "unsafe account folder");
   return `${cd}CLAUDE_CONFIG_DIR='${a.dir}' ${claude}`;

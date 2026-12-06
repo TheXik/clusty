@@ -1,4 +1,5 @@
 // Text hygiene for anything that goes into a terminal or comes out of one.
+import { randomBytes } from 'node:crypto';
 
 // ESC/8-bit sequences: CSI, OSC, DCS/SOS/PM/APC strings, and two-byte ESC sequences.
 const ANSI_RE = new RegExp(
@@ -177,4 +178,28 @@ export function redactSecrets(text: string): string {
   out = out.replace(SECRET_ASSIGN_RE, (_m, k, sep) => `${k}${sep}${REDACTED}`);
   out = out.replace(BASE64_RUN_RE, (m) => (looksRandom(m) ? REDACTED : m));
   return out.replace(LONG_TOKEN_RE, REDACTED);
+}
+
+/** Keys whose string values are ids the model must pass back unchanged (tabId, sessionId, groupId). */
+const ID_KEY_RE = /^(id|[A-Za-z]+Id)$/;
+
+/** redactSecrets on every string inside a JSON-shaped value, except id fields. */
+export function redactDeep<T>(value: T): T {
+  if (typeof value === 'string') return redactSecrets(value) as T;
+  if (Array.isArray(value)) return value.map((v) => redactDeep(v)) as T;
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, ID_KEY_RE.test(k) && typeof v === 'string' ? v : redactDeep(v)])) as T;
+  }
+  return value;
+}
+
+/**
+ * The untrusted-content envelope: the ONLY way terminal-derived data (titles, cwd, job, screen
+ * summaries, hand-off reports, earlier spoken lines) enters an orchestrator prompt, for every brain.
+ * Secret-shaped values are redacted, then the JSON sits inside a tag with a random nonce no program
+ * can predict, followed by the note.
+ */
+export function fence(tagPrefix: string, data: unknown, note: string): string {
+  const tag = `${tagPrefix}_${randomBytes(6).toString('hex')}`;
+  return `<${tag}>\n${JSON.stringify(redactDeep(data))}\n</${tag}>\n${note}`;
 }

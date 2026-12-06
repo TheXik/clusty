@@ -1,0 +1,215 @@
+#!/usr/bin/env bash
+# Signs a release's SHA256SUMS with the offline release key and uploads SHA256SUMS.sig, so a GitHub
+# account or token takeover cannot ship a binary that site/install.sh accepts. Runs on the founder's
+# Mac only: the private key and its passphrase never leave it (docs/RELEASING.md, "Signing").
+#
+#   scripts/sign-release.sh <tag> [--repo TheXik/clusty] [--dist <dir>] [--check-assets] [--yes]
+#                                 [--allow-published]
+#       Downloads SHA256SUMS from the (draft) release, checks it, signs it, verifies the signature
+#       with the key that site/install.sh embeds, and uploads SHA256SUMS.sig. Never replaces an asset.
+#       --dist <dir>       compare every listed file found in <dir> (default <repo>/dist)
+#       --check-assets     also download every listed asset from the release and compare it
+#       --yes              do not ask before signing
+#       --allow-published  sign a release that is already published (an older, unsigned one)
+#   scripts/sign-release.sh --sign-file <file>
+#       Signs a local file into <file>.sig and verifies it the same way (no GitHub). For checks.
+#   scripts/sign-release.sh --init-key
+#       Once: makes the ed25519 key ~/.clusty-release/release-signing-key with a random passphrase
+#       kept in the login Keychain (service clusty-release-signing, account clusty). Refuses to
+#       overwrite either. Prints the public key, which goes into site/clusty-release.pub and install.sh.
+#
+# The signature is OpenSSH's (ssh-keygen -Y sign, namespace clusty-release): users check it with the
+# ssh-keygen they already have. The passphrase goes from the Keychain to ssh-keygen through an
+# askpass helper, never through argv, a file or the terminal.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+KEY_DIR="$HOME/.clusty-release"
+KEY="$KEY_DIR/release-signing-key"
+SERVICE="clusty-release-signing"
+ACCOUNT="clusty"
+NAMESPACE="clusty-release"
+IDENTITY="clusty-release"
+INSTALL_SH="$ROOT/site/install.sh"
+PUB_FILE="$ROOT/site/clusty-release.pub"
+
+say() { printf '%s\n' "$*"; }
+die() { printf 'sign-release: %s\n' "$*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null 2>&1 || die "needs $1${2:+ ($2)}"; }
+
+tmp="$(mktemp -d)"
+chmod 700 "$tmp"
+trap 'rm -rf "$tmp"' EXIT INT TERM
+
+# An askpass helper that prints the passphrase from the Keychain. ssh-keygen runs it instead of
+# reading the terminal (SSH_ASKPASS_REQUIRE=force, OpenSSH 8.4+).
+askpass() {
+  cat > "$tmp/askpass" <<EOF
+#!/bin/sh
+exec /usr/bin/security find-generic-password -s '$SERVICE' -a '$ACCOUNT' -w
+EOF
+  chmod 700 "$tmp/askpass"
+}
+with_pass() { SSH_ASKPASS="$tmp/askpass" SSH_ASKPASS_REQUIRE=force DISPLAY="${DISPLAY:-none}" "$@" < /dev/null; }
+
+init_key() {
+  need security "macOS Keychain"
+  need ssh-keygen
+  need openssl
+  [ ! -e "$KEY" ] || die "$KEY exists already, refusing to replace the release key"
+  if security find-generic-password -s "$SERVICE" -a "$ACCOUNT" >/dev/null 2>&1; then
+    die "the Keychain already has an item $SERVICE/$ACCOUNT, refusing to replace it"
+  fi
+  mkdir -p "$KEY_DIR"
+  chmod 700 "$KEY_DIR"
+  # The passphrase goes to the Keychain on stdin (printf is a builtin, so it is never in argv).
+  local pass
+  pass="$(openssl rand -base64 32)"
+  printf 'add-generic-password -s "%s" -a "%s" -l "Clusty release signing key passphrase" -w "%s"\n' \
+    "$SERVICE" "$ACCOUNT" "$pass" | security -i >/dev/null
+  pass=""
+  security find-generic-password -s "$SERVICE" -a "$ACCOUNT" >/dev/null 2>&1 || die "could not store the passphrase in the Keychain"
+  askpass
+  with_pass ssh-keygen -q -t ed25519 -C "$IDENTITY" -f "$KEY"
+  chmod 600 "$KEY"
+  # The key must be encrypted: an empty passphrase must not open it.
+  if ssh-keygen -y -P '' -f "$KEY" >/dev/null 2>&1; then die "the new key has no passphrase, delete $KEY and retry"; fi
+  say "Made $KEY (passphrase in the Keychain, $SERVICE/$ACCOUNT)."
+  say "Public key (put it into site/clusty-release.pub and CLUSTY_RELEASE_SIGNER in site/install.sh):"
+  cat "$KEY.pub"
+  ssh-keygen -l -f "$KEY.pub"
+  say "Back up $KEY and the Keychain item together. Losing them means a new key and a new install.sh."
+}
+
+# The allowed_signers line site/install.sh embeds. Signing with any other key would ship a release
+# that every installer refuses, so the key is checked against it before and after signing.
+embedded_signer() {
+  sed -n "s/^CLUSTY_RELEASE_SIGNER='\(.*\)'\$/\1/p" "$INSTALL_SH"
+}
+
+check_key_matches() {
+  local line key_in_sh key_local key_pub
+  line="$(embedded_signer)"
+  [ -n "$line" ] || die "no CLUSTY_RELEASE_SIGNER line in $INSTALL_SH"
+  key_in_sh="$(printf '%s\n' "$line" | awk '{print $(NF-1), $NF}')"
+  [ -f "$KEY.pub" ] || die "missing $KEY.pub"
+  key_local="$(awk '{print $1, $2}' "$KEY.pub")"
+  [ -f "$PUB_FILE" ] || die "missing $PUB_FILE"
+  key_pub="$(awk '{print $1, $2}' "$PUB_FILE")"
+  [ "$key_in_sh" = "$key_local" ] || die "the key in $INSTALL_SH is not $KEY.pub"
+  [ "$key_pub" = "$key_local" ] || die "$PUB_FILE is not $KEY.pub"
+  printf '%s\n' "$line" > "$tmp/allowed_signers"
+}
+
+sign_file() {
+  local file="$1"
+  need ssh-keygen
+  need security "macOS Keychain"
+  [ -f "$KEY" ] || die "missing $KEY (run scripts/sign-release.sh --init-key once)"
+  check_key_matches
+  rm -f "$file.sig"
+  askpass
+  with_pass ssh-keygen -q -Y sign -f "$KEY" -n "$NAMESPACE" "$file" >/dev/null 2>&1 || die "ssh-keygen could not sign $file"
+  [ -s "$file.sig" ] || die "no signature was written"
+  # The same check install.sh does.
+  ssh-keygen -Y verify -f "$tmp/allowed_signers" -I "$IDENTITY" -n "$NAMESPACE" -s "$file.sig" < "$file" >/dev/null 2>&1 \
+    || die "the new signature does not verify with the key in install.sh"
+  say "Signed $file -> $file.sig (verified with the key in site/install.sh)."
+}
+
+sum_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
+
+sign_release() {
+  local tag="$1" repo="$2" dist="$3" check_assets="$4" yes="$5" allow_published="$6"
+  need gh "GitHub CLI"
+  need shasum
+  local is_draft
+  is_draft="$(gh release view "$tag" --repo "$repo" --json isDraft --jq '.isDraft')" || die "no release $tag in $repo"
+  if [ "$is_draft" != true ] && [ "$allow_published" != 1 ]; then
+    die "$tag is already published. Sign the draft before publishing it, or pass --allow-published for an older release."
+  fi
+  local names
+  names="$(gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name')" || die "could not list the assets of $tag"
+  grep -qx 'SHA256SUMS' <<< "$names" || die "$tag has no SHA256SUMS asset yet"
+  if grep -qx 'SHA256SUMS.sig' <<< "$names"; then
+    die "$tag already has SHA256SUMS.sig. Assets are never replaced: delete it on GitHub first if it is really wrong."
+  fi
+
+  mkdir -p "$tmp/rel"
+  gh release download "$tag" --repo "$repo" --pattern SHA256SUMS --dir "$tmp/rel" >/dev/null || die "could not download SHA256SUMS"
+  local sums="$tmp/rel/SHA256SUMS"
+  [ -s "$sums" ] || die "SHA256SUMS is empty"
+  # Every line: a sha256, two spaces, a plain file name that is an asset of this release.
+  local bad listed=0 local_ok=0 line want name
+  bad="$(grep -Evx '[0-9a-f]{64}  [0-9A-Za-z._+-]+' "$sums" || true)"
+  [ -z "$bad" ] || die "SHA256SUMS has malformed lines: $bad"
+  while IFS= read -r line; do
+    want="${line%% *}"
+    name="${line##* }"
+    listed=$((listed + 1))
+    grep -qxF "$name" <<< "$names" || die "SHA256SUMS lists $name, which is not an asset of $tag"
+    if [ -f "$dist/$name" ]; then
+      [ "$(sum_of "$dist/$name")" = "$want" ] || die "$name in $dist does not match SHA256SUMS"
+      local_ok=$((local_ok + 1))
+    fi
+  done < "$sums"
+  say "SHA256SUMS lists $listed files. $local_ok of them matched local files in $dist."
+  local uncovered
+  awk '{print $2}' "$sums" > "$tmp/listed"
+  uncovered="$(printf '%s\n' "$names" | grep -vxE 'SHA256SUMS(\.sig)?' | grep -vxF -f "$tmp/listed" | tr '\n' ' ' || true)"
+  [ -z "$uncovered" ] || say "Note: these assets are not in SHA256SUMS, so install.sh never trusts them: $uncovered"
+
+  if [ "$check_assets" = 1 ]; then
+    mkdir -p "$tmp/assets"
+    while IFS= read -r line; do
+      want="${line%% *}"
+      name="${line##* }"
+      gh release download "$tag" --repo "$repo" --pattern "$name" --dir "$tmp/assets" >/dev/null || die "could not download $name"
+      [ "$(sum_of "$tmp/assets/$name")" = "$want" ] || die "the uploaded $name does not match SHA256SUMS"
+      rm -f "$tmp/assets/$name"
+    done < "$sums"
+    say "Every uploaded asset matches SHA256SUMS."
+  fi
+
+  say ""
+  cat "$sums"
+  say ""
+  if [ "$yes" != 1 ]; then
+    printf 'Sign these %s lines for %s (%s)? [y/N] ' "$listed" "$tag" "$repo"
+    local answer=""
+    read -r answer < /dev/tty || true
+    case "$answer" in y | Y | yes) ;; *) die "not signed" ;; esac
+  fi
+  sign_file "$sums"
+  gh release upload "$tag" "$sums.sig" --repo "$repo" >/dev/null || die "upload of SHA256SUMS.sig failed"
+  say "Uploaded SHA256SUMS.sig to $tag. Check the release, then publish it."
+}
+
+main() {
+  [ $# -gt 0 ] || die "usage: scripts/sign-release.sh <tag> | --sign-file <file> | --init-key"
+  case "$1" in
+    --init-key) init_key; return ;;
+    --sign-file)
+      [ -n "${2:-}" ] && [ -f "$2" ] || die "usage: scripts/sign-release.sh --sign-file <file>"
+      sign_file "$2"
+      return
+      ;;
+    -*) die "unknown option $1" ;;
+  esac
+  local tag="$1" repo="TheXik/clusty" dist="$ROOT/dist" check_assets=0 yes=0 allow_published=0
+  shift
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --repo) repo="${2:?--repo needs owner/name}"; shift 2 ;;
+      --dist) dist="${2:?--dist needs a folder}"; shift 2 ;;
+      --check-assets) check_assets=1; shift ;;
+      --yes) yes=1; shift ;;
+      --allow-published) allow_published=1; shift ;;
+      *) die "unknown option $1" ;;
+    esac
+  done
+  grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.]+)?$' <<< "$tag" || die "bad tag $tag (like v1.2.3)"
+  sign_release "$tag" "$repo" "$dist" "$check_assets" "$yes" "$allow_published"
+}
+
+main "$@"

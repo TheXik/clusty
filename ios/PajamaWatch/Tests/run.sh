@@ -17,6 +17,7 @@ xcrun swiftc -swift-version 6 \
 # request encoding (Protocol.swift and what it needs, read only).
 xcrun swiftc -swift-version 6 -default-isolation MainActor \
   Pajama/Net/Protocol.swift \
+  Pajama/Relay/PromptPush.swift \
   Pajama/Pairing/PairingInfo.swift \
   Pajama/Security/Keychain.swift \
   Pajama/Security/WireSign.swift \

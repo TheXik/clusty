@@ -205,7 +205,14 @@ chrome.debugger.onEvent.addListener((src, method, params) => {
   const s = session;
   if (!s || src.tabId !== s.tabId || method !== "Page.screencastFrame") return;
   const md = params.metadata ?? {};
-  post({ t: "frame", sid: s.sid, data: params.data, meta: { deviceWidth: md.deviceWidth, deviceHeight: md.deviceHeight, offsetTop: md.offsetTop ?? 0, pageScaleFactor: md.pageScaleFactor ?? 1 } });
+  // A cross-origin navigation can paint a frame before tabs.onUpdated ends the session: check the
+  // tab's current URL for every frame and drop (and end the session on) anything outside the allowed origins.
+  chrome.tabs.get(s.tabId).then((tab) => {
+    if (session !== s) return;
+    const o = originOf(tab?.pendingUrl || tab?.url || "");
+    if (!o || !s.allowed.includes(o)) { void endSession("navigated"); return; }
+    post({ t: "frame", sid: s.sid, data: params.data, meta: { deviceWidth: md.deviceWidth, deviceHeight: md.deviceHeight, offsetTop: md.offsetTop ?? 0, pageScaleFactor: md.pageScaleFactor ?? 1 } });
+  }).catch(() => {});
   // Every frame must be acked or Chrome stops sending. Throttled to 30 fps (steel-browser).
   const now = Date.now();
   const at = Math.max(now, s.nextAckAt);

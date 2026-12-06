@@ -82,3 +82,19 @@ test("bad values fall back to the defaults", () => {
   assert.equal(userName("  Mary   Ann  "), "Mary Ann");
   fs.rmSync(cfgFile, { force: true });
 });
+
+test("claude.permissionMode: default unless a listed mode is set, never bypassPermissions", () => {
+  fs.rmSync(cfgFile, { force: true });
+  assert.equal(loadConfig().claudePermissionMode, "default", "no config");
+  for (const m of ["default", "acceptEdits", "auto", "plan"]) {
+    fs.writeFileSync(cfgFile, JSON.stringify({ claude: { permissionMode: m } }));
+    assert.equal(loadConfig().claudePermissionMode, m, m);
+  }
+  for (const bad of [{ permissionMode: "bypassPermissions" }, { permissionMode: "AUTO" }, { permissionMode: true }, "auto", null, []]) {
+    fs.writeFileSync(cfgFile, JSON.stringify({ claude: bad }));
+    assert.equal(loadConfig().claudePermissionMode, "default", JSON.stringify(bad));
+  }
+  fs.writeFileSync(cfgFile, JSON.stringify({ permissionMode: "auto" }));
+  assert.equal(loadConfig().claudePermissionMode, "default", "only the nested claude.permissionMode counts");
+  fs.rmSync(cfgFile, { force: true });
+});

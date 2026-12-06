@@ -1,9 +1,11 @@
 // Auto-trust for "Start Claude", OFF unless config.json `autoTrust` turns it on. Then a folder in a git
 // work tree strictly inside one of the configured roots gets hasTrustDialogAccepted in ~/.claude.json,
 // so Claude Code skips its folder-trust prompt there. Configured top-level folders under a root
-// (excludes, e.g. other people's code) are never auto-trusted, and neither is a repo with a remote
-// that is not under one of the configured GitHub owners. Anything else is refused and Claude's own
-// prompt shows. Every decision is returned with a reason for the audit log.
+// (excludes, e.g. other people's code) are never auto-trusted. The repo must have a real .git folder
+// and at least one remote, every remote on github.com under one of the configured owners: a repo with
+// no remote (an unzipped starter, a `git init` template) or anyone else's remote (a fork's upstream)
+// is refused. Anything refused gets Claude's own prompt. Every decision is returned with a reason for
+// the audit log.
 import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -30,10 +32,11 @@ export type TrustResult =
 export const EXCLUDED_DIRS: readonly string[] = [];
 
 /**
- * Only the user's own repos skip the trust prompt: no remote at all (local only), or every remote on
- * github.com under one of the configured owners. A repo other people can push to (a team's, a school
- * GitLab) could ship a project settings hook, so Claude's own prompt shows there. No owner is
- * configured by default, so then only repos without any remote qualify.
+ * Only the user's own repos skip the trust prompt: at least one remote, and every remote on github.com
+ * under one of the configured owners. A repo other people can push to (a team's, a school GitLab), a
+ * fork that still tracks its upstream, or a folder with no remote at all (anything unzipped or
+ * templated with `git init`) could ship a project settings hook, so Claude's own prompt shows there.
+ * No owner is configured by default, so then nothing qualifies.
  */
 export const OWN_OWNERS: readonly string[] = [];
 
@@ -75,6 +78,7 @@ export function githubOwner(url: string): string | null {
 export function ownRepo(repo: string, owners: readonly string[] = OWN_OWNERS): { ok: true } | { ok: false; reason: string } {
   const urls = remoteUrls(repo);
   if (!urls) return { ok: false, reason: "git config unreadable" };
+  if (!urls.length) return { ok: false, reason: "repo has no remote, Claude asks for trust itself" };
   const lower = owners.map((o) => o.toLowerCase());
   const foreign = urls.find((u) => !lower.includes((githubOwner(u) ?? "").toLowerCase()));
   return foreign === undefined ? { ok: true } : { ok: false, reason: "repo has a remote that is not the user's own, Claude asks for trust itself" };
@@ -213,6 +217,10 @@ export function autoTrust(cwd: string | null | undefined, o: TrustOpts = {}): Tr
   if (!r.ok) return { trusted: false, path: r.real, reason: r.reason };
   let repo = r.real;
   while (!fs.existsSync(path.join(repo, ".git"))) repo = path.dirname(repo); // insideRoot found one at or above
+  // A real .git folder, never a .git file (worktree, submodule) or a symlink that points somewhere else.
+  let real = false;
+  try { real = fs.lstatSync(path.join(repo, ".git")).isDirectory(); } catch { /* refused below */ }
+  if (!real) return { trusted: false, path: r.real, reason: "repo has no .git folder of its own, Claude asks for trust itself" };
   const own = ownRepo(repo, o.owners);
   if (!own.ok) return { trusted: false, path: r.real, reason: own.reason };
   const w = writeTrust(o.claudeJson ?? path.join(os.homedir(), ".claude.json"), r.real, o.beforeWrite);

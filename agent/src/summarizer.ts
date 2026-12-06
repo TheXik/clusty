@@ -124,12 +124,17 @@ export function parseJsonLoose(text: string): unknown {
   }
 }
 
-/** Builds the tagged prompt. Title and job sit inside the tag, which carries a random nonce so the screen cannot close it. */
+/**
+ * Builds the tagged prompt. Title and job sit inside the tag, which carries a random nonce so the
+ * screen cannot close it. Secret-shaped values (keys, tokens, "password: X") are redacted before the
+ * text leaves the machine (security audit #8): the reader only needs the state, never the values.
+ */
 export function buildReaderPrompt(screenText: string, hint?: { title?: string; job?: string }): string {
   const nonce = randomBytes(6).toString('hex');
   const tag = `terminal_output_${nonce}`;
-  const scrub = (t: string) => t.split(tag).join('[tag]');
-  const clean = scrub(stripControl(stripAnsi(screenText), { keepNewlines: true })).slice(-SCREEN_MAX_CHARS);
+  const scrub = (t: string) => redactSecrets(t.split(tag).join('[tag]'));
+  // Redacted before the cut: a cut through a key would leave a fragment the patterns no longer match.
+  const clean = scrub(stripControl(stripAnsi(screenText), { keepNewlines: true }).slice(-SCREEN_MAX_CHARS * 2)).slice(-SCREEN_MAX_CHARS);
   const meta = hint ? `Tab title: ${scrub(sanitizeLabel(hint.title, 80))}\nForeground job: ${scrub(sanitizeLabel(hint.job, 40))}\n---\n` : '';
   return `<${tag}>\n${meta}${clean}\n</${tag}>\nClassify this screen. JSON only.`;
 }

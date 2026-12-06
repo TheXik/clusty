@@ -54,6 +54,17 @@ export function stripHopByHop(h: http.IncomingHttpHeaders | http.OutgoingHttpHea
   return out;
 }
 
+/** True when `origin` is exactly http://<ip>:<port>, the origin of the proxy's own pages. A missing Origin is refused. */
+export function sameOrigin(origin: string | string[] | undefined, ip: string, port: number): boolean {
+  if (typeof origin !== "string" || !origin) return false;
+  let u: URL;
+  try { u = new URL(origin); } catch { return false; }
+  const host = ip.includes(":") ? `[${ip}]` : ip;
+  let want: URL;
+  try { want = new URL(`http://${host}:${port}`); } catch { return false; }
+  return u.origin === want.origin && origin.replace(/\/$/, "") === u.origin;
+}
+
 /** Upstream Set-Cookie headers, minus any that would set or overwrite a pajama_preview_* cookie. */
 export function filterSetCookie(v: string | string[] | undefined): string[] | undefined {
   if (v === undefined) return undefined;
@@ -216,6 +227,9 @@ export class PreviewManager {
       p.lastUsed = Date.now();
       sock.on("error", () => {});
       const peer = await this.whois.allowed(normalizeIp(sock.remoteAddress));
+      // A page of another site in the phone's browser could open this socket with the cookie
+      // (SameSite=Lax does not cover WebSockets): only the proxy's own pages may.
+      if (!sameOrigin(req.headers.origin, this.ip, p.listenPort)) { sock.destroy(); return; }
       const deviceId = peer && parseUrl(req.url) ? authorized(req, sock, peer) : null;
       if (!deviceId || !(await sameTarget(sock))) { sock.destroy(); return; }
       const up = net.connect(target, dialHost, () => {

@@ -46,6 +46,11 @@ const cpLen = (s: string) => [...s].length;
  *    differently" (optionally followed by " (esc)").
  */
 export function parseDialog(screen: string): Dialog | null {
+  return locateDialog(screen)?.dialog ?? null;
+}
+
+/** parseDialog plus where the dialog sits: rows of the screen, its top border, question and last row. */
+function locateDialog(screen: string): { dialog: Dialog; rows: string[]; top: number; q: number; end: number } | null {
   const rows = screen.split("\n").map((r) => r.replace(/\u0000/g, " ").replace(/\s+$/u, ""));
   const width = Math.max(0, ...rows.map(cpLen));
   let last = -1;
@@ -76,7 +81,68 @@ export function parseDialog(screen: string): Dialog | null {
     else if (options.length) options[options.length - 1].text += " " + rows[i].trim();
   }
   for (const o of options) o.answerable = ANSWERABLE_RE.test(o.text);
-  return { block, hash: crypto.createHash("sha256").update(block, "utf8").digest("hex"), options };
+  return { dialog: { block, hash: crypto.createHash("sha256").update(block, "utf8").digest("hex"), options }, rows, top, q, end };
+}
+
+/**
+ * Tools whose prompt may be approved without opening the app (notification Yes, watch). They only
+ * read local files. Not WebFetch or WebSearch (they send data out), not Bash, not any edit.
+ */
+export const READ_ONLY_TOOLS: readonly string[] = ["Read", "Grep", "Glob", "LS", "NotebookRead"];
+/** A dialog header ("Bash command", "Edit file", ...) that names a step with side effects. */
+const SIDE_EFFECT_HEADER_RE = /command|edit|create|write|delete|fetch|web|tool use|mcp/i;
+/** Claude's own tool call line, drawn right above its permission dialog: "⏺ Read(src/a.ts)". */
+const TOOL_LINE_RE = /^⏺ ([A-Za-z][A-Za-z0-9_]{0,63})\((.*)$/;
+/** Separator rows inside the dialog. */
+const DASH_RE = /^\s*╌+\s*$/;
+export const PROMPT_COMMAND_MAX = 100;
+
+export interface PromptInfo {
+  /** parseDialog's hash of the dialog. */
+  hash: string;
+  /** Tool name from the tool call line above the dialog, null when there is none. */
+  tool: string | null;
+  /** One line, at most PROMPT_COMMAND_MAX code points: the command (Bash) or the target (other tools). */
+  command: string;
+  /** Approvable without opening the app: a READ_ONLY_TOOLS tool under a header without side effects. */
+  readOnly: boolean;
+}
+
+/** One line of program text for a lock screen: no control or bidi characters, single spaces, capped. */
+export function promptLine(s: string, max = PROMPT_COMMAND_MAX): string {
+  const one = s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, " ").replace(/\s+/g, " ").trim();
+  return [...one].slice(0, max).join("");
+}
+
+/** What a permission dialog on screen asks: tool, command, hash, and whether it is read-only. Null without a dialog. */
+export function promptInfo(screen: string): PromptInfo | null {
+  const at = locateDialog(screen);
+  if (!at) return null;
+  const { dialog, rows, top, q } = at;
+  // The tool call line: the nearest column-0 row above the border, past blanks and indented rows
+  // (its own wrapped arguments, "⎿ Waiting…"). Anything else at column 0 first means no tool line.
+  let tool: string | null = null;
+  let args = "";
+  for (let i = top - 1; i >= Math.max(0, top - 40); i--) {
+    const r = rows[i];
+    if (!r.trim() || /^\s/.test(r)) continue;
+    const m = TOOL_LINE_RE.exec(r);
+    if (m) { tool = m[1]; args = m[2].replace(/\)$/, ""); }
+    break;
+  }
+  const inner = rows.slice(top + 1, q);
+  const header = (inner[0] ?? "").trim();
+  const body = inner.slice(1).filter((r) => !/^ Tip:/.test(r));
+  const sections: string[][] = [[]];
+  for (const r of body) {
+    if (DASH_RE.test(r)) sections.push([]);
+    else sections[sections.length - 1].push(r.replace(/^\s*│\s?/, "").trim());
+  }
+  const join = (rs: string[] | undefined) => (rs ?? []).filter(Boolean).join(" ");
+  const bash = tool === "Bash" || /command/i.test(header);
+  const command = promptLine((bash ? join(sections[1]) || join(sections[0]) : join(sections[0]) || join(sections[1])) || args);
+  const readOnly = tool !== null && READ_ONLY_TOOLS.includes(tool) && !!header && !SIDE_EFFECT_HEADER_RE.test(header);
+  return { hash: dialog.hash, tool, command, readOnly };
 }
 
 export type DialogVerdict = { ok: true } | { ok: false; code: "E_TARGET_CHANGED" | "E_OPTION_REFUSED"; message: string };

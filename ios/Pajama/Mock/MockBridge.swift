@@ -102,10 +102,10 @@ final class MockBridge: BridgeService {
             pushFrame(sid)
         case let .unsubscribe(sid):
             subscribed.remove(sid)
-        case let .input(sid, text, _, _, _):
+        case let .input(sid, text, _, _, _, _):
             screen(sid).type(text)
             pushFrame(sid)
-        case let .key(sid, key, _, _, _):
+        case let .key(sid, key, _, _, _, _):
             screen(sid).press(key)
             pushFrame(sid)
         default:

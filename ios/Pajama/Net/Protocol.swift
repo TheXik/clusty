@@ -183,6 +183,10 @@ nonisolated struct PushRef: Equatable, Sendable {
     var takeoverId: String? = nil
     /// A server health alert (`pajama.open == "server"`): opening it shows the Server tab.
     var server = false
+    /// A prompt alert's read-only tool and the hash of the prompt it was sent for. The Notification
+    /// Service Extension writes both from the sealed push only when Yes may be offered (PromptPush).
+    var tool: String? = nil
+    var promptHash: String? = nil
 
     /// The offer alert's fixed title on the bridge (takeover/manager.ts). Used only while the bridge's
     /// payload carries no `pajama.kind`/`takeoverId`, and only together with a valid machineId.
@@ -202,6 +206,8 @@ nonisolated struct PushRef: Equatable, Sendable {
         r.takeover = r.takeoverId != nil || p["kind"] as? String == "takeover"
             || (r.machineId != nil && r.tabId == nil && title == takeoverAlertTitle)
         r.server = p["open"] as? String == "server"
+        r.tool = PromptPush.cleanTool(p["tool"] as? String)
+        r.promptHash = (p["promptHash"] as? String).flatMap { PromptPush.isHash($0) ? $0 : nil }
         return r.machineId == nil && r.tabId == nil && r.sessionId == nil && r.takeoverId == nil && !r.server ? nil : r
     }
 }
@@ -247,6 +253,11 @@ nonisolated enum BridgeFeature {
     static let prompts = "prompts"
     /// `replies`: Claude's answers in a tab as source text, for the copy view.
     static let replies = "replies"
+    /// Prompt alerts carry the tool, the command preview and the prompt hash, and a notification Yes is
+    /// bound to that hash (`via: "push"`). Security audit finding 2.
+    static let pushPrompt = "push.prompt"
+    /// `watch.policy.set`: the bridge enforces the watch's quick replies and recent folders (finding 1).
+    static let watchPolicy = "watch.policy"
 }
 
 nonisolated extension MachineInfo {
@@ -1543,8 +1554,11 @@ nonisolated enum ClientRequest: Sendable {
     /// `expect` ("idle" | "waiting", with `requireClaude`): the Claude status the watch saw when the user tapped.
     /// `dialogHash` (lowercase hex SHA-256, only with `expect: "waiting"`): the permission dialog the watch
     /// rendered. The bridge re-hashes the live dialog and refuses on a mismatch.
-    case input(sessionId: String, text: String, requireClaude: Bool = false, expect: String? = nil, dialogHash: String? = nil)
-    case key(sessionId: String, key: TermKey, requireClaude: Bool = false, expect: String? = nil, dialogHash: String? = nil)
+    /// `via` "push": the answer comes from a notification's Yes or No, and `dialogHash` is the hash the
+    /// push carried (only with the "push.prompt" feature). The bridge then also checks it against the
+    /// hash it pushed for that pane, and allows Yes only for a read-only prompt.
+    case input(sessionId: String, text: String, requireClaude: Bool = false, expect: String? = nil, dialogHash: String? = nil, via: String? = nil)
+    case key(sessionId: String, key: TermKey, requireClaude: Bool = false, expect: String? = nil, dialogHash: String? = nil, via: String? = nil)
     case scrollback(sessionId: String, lines: Int)
     /// Claude's recent answers in the tab as source markdown (feature `replies`), for clean copying.
     case replies(sessionId: String)
@@ -1589,6 +1603,9 @@ nonisolated enum ClientRequest: Sendable {
     case promptsList
     case portsOpen(port: Int)
     case agentSay(text: String, source: String)
+    /// "watch.policy" feature, full-scope connection only: the quick replies the watch may send and the
+    /// "Answer Claude prompts from watch" setting. The bridge enforces them on watch-scope connections.
+    case watchPolicySet(presets: [String], promptAnswers: Bool)
     /// `key` is "approval" (phone, Face ID) or "watch" (watch-delegated key, tier <= 2).
     case agentApprove(approvalId: String, allow: Bool, sig: String, key: String)
     case agentReset
@@ -1662,6 +1679,7 @@ nonisolated enum ClientRequest: Sendable {
         case .promptsList: "prompts.list"
         case .portsOpen: "ports.open"
         case .agentSay: "agent.say"
+        case .watchPolicySet: "watch.policy.set"
         case .agentApprove: "agent.approve"
         case .agentReset: "agent.reset"
         case .voiceSubscribe: "voice.subscribe"
@@ -1728,10 +1746,10 @@ nonisolated enum ClientRequest: Sendable {
         case let .subscribe(s), let .unsubscribe(s), let .tabAccount(s): ["sessionId": s]
         case let .claudeStart(s, account, resume):
             (["sessionId": s, "account": account, "resume": resume ? true : nil] as [String: Any?]).compactMapValues { $0 }
-        case let .input(s, text, requireClaude, expect, dialogHash):
-            Self.checked(["sessionId": s, "text": text], requireClaude: requireClaude, expect: expect, dialogHash: dialogHash)
-        case let .key(s, key, requireClaude, expect, dialogHash):
-            Self.checked(["sessionId": s, "key": key.rawValue], requireClaude: requireClaude, expect: expect, dialogHash: dialogHash)
+        case let .input(s, text, requireClaude, expect, dialogHash, via):
+            Self.checked(["sessionId": s, "text": text], requireClaude: requireClaude, expect: expect, dialogHash: dialogHash, via: via)
+        case let .key(s, key, requireClaude, expect, dialogHash, via):
+            Self.checked(["sessionId": s, "key": key.rawValue], requireClaude: requireClaude, expect: expect, dialogHash: dialogHash, via: via)
         case let .scrollback(s, lines): ["sessionId": s, "lines": lines]
         case let .replies(s): ["sessionId": s]
         case let .tabCreate(groupId, cwd, command, profile, claude, account, resume):
@@ -1751,6 +1769,7 @@ nonisolated enum ClientRequest: Sendable {
         case let .groupParent(groupId, parentId): ["groupId": groupId, "parentId": parentId ?? NSNull()]
         case let .portsOpen(port): ["port": port]
         case let .agentSay(text, source): ["text": text, "source": source]
+        case let .watchPolicySet(presets, promptAnswers): ["presets": presets, "promptAnswers": promptAnswers]
         case let .agentApprove(approvalId, allow, sig, key): ["approvalId": approvalId, "allow": allow, "sig": sig, "key": key]
         case let .takeoverAccept(id, sig, shared): shared ? ["id": id, "sig": sig, "shared": true] : ["id": id, "sig": sig]
         case let .takeoverTap(id, nx, ny): ["id": id, "nx": Self.unit(nx), "ny": Self.unit(ny)]
@@ -1780,11 +1799,12 @@ nonisolated enum ClientRequest: Sendable {
     }
 
     /// Adds `requireClaude: true`, `expect` and `dialogHash` only when set, so plain input stays as before.
-    private static func checked(_ base: [String: Any], requireClaude: Bool, expect: String?, dialogHash: String?) -> [String: Any] {
+    private static func checked(_ base: [String: Any], requireClaude: Bool, expect: String?, dialogHash: String?, via: String?) -> [String: Any] {
         var f = base
         if requireClaude { f["requireClaude"] = true }
         if let expect { f["expect"] = expect }
         if let dialogHash { f["dialogHash"] = dialogHash }
+        if let via { f["via"] = via }
         return f
     }
 

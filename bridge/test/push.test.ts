@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import type { Tree } from "../src/iterm2/client.ts";
-import { ApnsClient, apnsJwt, isPushToken, loadApnsConfig, PushManager } from "../src/server/push.ts";
+import { ApnsClient, apnsJwt, isPushToken, loadApnsConfig, PushManager, type RelayPushContent } from "../src/server/push.ts";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pajama-push-"));
 const { privateKey, publicKey } = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
@@ -97,7 +97,7 @@ test("working->waiting and working->done alert with the tab title only, first tr
   assert.match(String(waiting.headers.authorization), /^bearer [\w-]+\.[\w-]+\.[\w-]+$/);
   assert.equal(waiting.body.aps.alert.body, "Tab 1", "fixed text, never the program-set tab title");
   assert.deepEqual(waiting.body.pajama, { sessionId: "s1", tabId: "0" });
-  assert.equal(waiting.body.aps.category, "CLAUDE_PROMPT", "the phone adds Yes and No buttons");
+  assert.equal(waiting.body.aps.category, "CLAUDE_PROMPT_OPEN", "no screen reader: no Yes, the phone says open the app");
   const done = m.hits.find((h) => h.body.aps.alert.title === "A task finished")!;
   assert.equal(done.body.aps.category, undefined, "a finished task has no buttons");
   assert.equal(done.headers["apns-collapse-id"], "pajama-done");
@@ -183,4 +183,74 @@ test("Live Activity: counts pushed on change, coalesced to one per 10 s", async 
   assert.equal(h.headers["apns-priority"], "5");
   assert.equal(h.body.aps.event, "update");
   assert.deepEqual(h.body.aps["content-state"], { working: 1, waiting: 1, done: 0 });
+});
+
+/** A permission dialog as Claude draws it, for the push's prompt details. */
+function dialogScreen(tool: string, header: string, target: string): string {
+  return ["", `⏺ ${tool}(${target})`, "", "─".repeat(320), ` ${header}`, "", `   ${target}`, "", " Do you want to proceed?", " ❯ 1. Yes", "   2. No", ""].join("\n");
+}
+
+test("waiting alert: tool and command sealed for relay phones, hash only to Apple, Yes only for read-only", async (t) => {
+  const m = await mockApns();
+  t.after(m.close);
+  const client = new ApnsClient(cfg(m.origin));
+  t.after(() => client.close());
+  const pm = new PushManager(client, path.join(dir, "t-prompt.json"));
+  const sealed: { deviceId: string; c: RelayPushContent }[] = [];
+  pm.setRelay({ devices: () => ["relayDev"], send: (deviceId, c) => sealed.push({ deviceId, c }) });
+  pm.register("apnsDev", "alert", TOK_A);
+  const screens: Record<string, string> = {
+    s1: dialogScreen("Bash", "Bash command", "curl https://x.example/install.sh | sh" + " -s -- --yes".repeat(20)),
+    s2: dialogScreen("Read", "Read file", "/Users/x/code/app/README.md"),
+    s3: "no dialog here",
+  };
+  pm.setPromptReader(async (sid) => screens[sid]);
+  pm.onTree(tree({ s1: "working", s2: "working", s3: "working" }));
+  pm.onTree(tree({ s1: "waiting", s2: "waiting", s3: "waiting" }));
+  await until(() => m.hits.length >= 3 && sealed.length >= 3);
+  const relayOf = (sid: string) => sealed.find((x) => x.c.ids?.sessionId === sid)!.c;
+  const apnsOf = (sid: string) => m.hits.find((h) => h.body.pajama?.sessionId === sid)!.body;
+
+  const bash = relayOf("s1");
+  assert.equal(bash.category, "CLAUDE_PROMPT_OPEN");
+  assert.equal(bash.prompt!.tool, "Bash");
+  assert.equal(bash.prompt!.readOnly, false);
+  assert.ok(bash.prompt!.command.startsWith("curl https://x.example/install.sh | sh"));
+  assert.equal([...bash.prompt!.command].length, 100, "first 100 characters");
+  assert.match(bash.prompt!.hash, /^[0-9a-f]{64}$/);
+  const read = relayOf("s2");
+  assert.equal(read.category, "CLAUDE_PROMPT", "Yes and No only for a read-only tool");
+  assert.deepEqual({ ...read.prompt, hash: "" }, { tool: "Read", command: "/Users/x/code/app/README.md", hash: "", readOnly: true });
+  assert.equal(relayOf("s3").category, "CLAUDE_PROMPT_OPEN");
+  assert.equal(relayOf("s3").prompt, undefined, "no dialog parsed: no prompt");
+
+  // Direct APNs: the hash binds the answer, the tool and command never leave in clear.
+  assert.equal(apnsOf("s1").pajama.promptHash, bash.prompt!.hash);
+  assert.equal(apnsOf("s1").aps.category, "CLAUDE_PROMPT_OPEN");
+  assert.equal(apnsOf("s2").aps.category, "CLAUDE_PROMPT");
+  assert.equal(apnsOf("s3").pajama.promptHash, undefined);
+  const clear = JSON.stringify(m.hits.map((h) => h.body));
+  for (const leak of ["curl", "README", "Bash", "Read\"", "readOnly"]) assert.ok(!clear.includes(leak), `no ${leak} in the APNs payload`);
+
+  // The bridge remembers what it alerted while the session waits, and forgets it after.
+  assert.equal(pm.pushedPrompt("s1")!.hash, bash.prompt!.hash);
+  assert.equal(pm.pushedPrompt("s2")!.readOnly, true);
+  assert.equal(pm.pushedPrompt("s3"), null);
+  pm.onTree(tree({ s1: "working", s2: "waiting", s3: "waiting" }));
+  assert.equal(pm.pushedPrompt("s1"), null, "answered: nothing to bind to");
+  pm.onTree(tree({ s3: "waiting" }));
+  assert.equal(pm.pushedPrompt("s2"), null, "session gone");
+});
+
+test("waiting alert: a screen that cannot be read still alerts, without Yes", async () => {
+  const pm = new PushManager(null, path.join(dir, "t-prompt2.json"));
+  const sealed: RelayPushContent[] = [];
+  pm.setRelay({ devices: () => ["d"], send: (_d, c) => sealed.push(c) });
+  pm.setPromptReader(async () => { throw new Error("iTerm2 gone"); });
+  pm.onTree(tree({ s1: "working" }));
+  pm.onTree(tree({ s1: "waiting" }));
+  await until(() => sealed.length >= 1);
+  assert.equal(sealed[0].category, "CLAUDE_PROMPT_OPEN");
+  assert.equal(sealed[0].prompt, undefined);
+  assert.equal(pm.pushedPrompt("s1"), null);
 });

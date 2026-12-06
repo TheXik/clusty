@@ -13,6 +13,9 @@ nonisolated struct RelayPushContent: Codable, Sendable, Equatable {
     var category: String?
     var thread: String?
     var quiet: Bool?
+    /// A waiting Claude prompt's tool, command preview, hash and read-only verdict ("push.prompt").
+    /// Only inside the sealed body, never in a direct (v1) push. PromptPush decides what it allows.
+    var prompt: PromptPush.Info? = nil
 }
 
 nonisolated enum RelayPush {

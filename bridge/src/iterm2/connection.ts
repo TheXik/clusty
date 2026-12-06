@@ -2,8 +2,11 @@ import { execFile } from "node:child_process";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import net from "node:net";
+import os from "node:os";
+import path from "node:path";
 import protobuf from "protobufjs";
 import WebSocket from "ws";
+import { pajamaHome } from "../config.ts";
 import { log } from "../log.ts";
 import { repoFile } from "../runtime.ts";
 
@@ -47,6 +50,37 @@ export function requestCookie(appName = "Pajama"): Promise<{ cookie: string; key
   });
 }
 
+/** The compiled binary runs on Bun, whose built-in `ws` ignores `createConnection` (it would dial TCP localhost:80). */
+const IS_BUN = typeof (globalThis as { Bun?: unknown }).Bun !== "undefined";
+/** A path Bun's `ws+unix://` URL takes as is. Bun does not percent-decode it, and iTerm2's own path has a space. */
+const URL_SAFE_PATH = /^\/[A-Za-z0-9._\/-]+$/;
+/** Open or fail within this long, so a socket that accepts and never answers cannot stall the reconnect loop. */
+const CONNECT_TIMEOUT_MS = 20_000;
+
+export interface UnixDial {
+  url: string;
+  createConnection?: () => net.Socket;
+  /** Removes the temporary alias, if one was made. */
+  cleanup(): void;
+}
+
+/**
+ * How to reach a WebSocket server on a unix socket. Node (npm `ws`): ws://localhost/ over
+ * `createConnection`. Bun: a `ws+unix://` URL, through a symlink in a fresh 0700 folder when the
+ * real path has characters a URL would escape (Bun dials the escaped bytes and finds nothing).
+ */
+export function unixDial(socketPath: string, bun = IS_BUN): UnixDial {
+  if (!bun) return { url: "ws://localhost/", createConnection: () => net.connect(socketPath), cleanup: () => {} };
+  if (URL_SAFE_PATH.test(socketPath)) return { url: `ws+unix://${socketPath}`, cleanup: () => {} };
+  const base = [path.join(pajamaHome(), "run"), os.tmpdir()].find((d) => URL_SAFE_PATH.test(d));
+  if (!base) throw new Error("no folder with a plain path for the iTerm2 socket alias");
+  fs.mkdirSync(base, { recursive: true, mode: 0o700 });
+  const dir = fs.mkdtempSync(path.join(base, "it2-"));
+  const alias = path.join(dir, "s");
+  fs.symlinkSync(socketPath, alias);
+  return { url: `ws+unix://${alias}`, cleanup: () => { fs.rmSync(dir, { recursive: true, force: true }); } };
+}
+
 /**
  * One websocket connection to iTerm2's API unix socket.
  * Emits "notification" (decoded Notification) and "close".
@@ -70,38 +104,65 @@ export class ITermConnection extends EventEmitter {
   }
 
   async connect(): Promise<void> {
-    const { cookie, key } = await requestCookie();
-    await new Promise<void>((resolve, reject) => {
-      const ws = new WebSocket("ws://localhost/", ["api.iterm2.com"], {
-        createConnection: () => net.connect(this.socketPath),
-        headers: {
-          Origin: "ws://localhost/",
-          "x-iterm2-library-version": "node 1.0",
-          "x-iterm2-advisory-name": "Pajama",
-          "x-iterm2-disable-auth-ui": "true",
-          "x-iterm2-cookie": cookie,
-          "x-iterm2-key": key,
-        },
-        perMessageDeflate: false,
-        maxPayload: 256 * 1024 * 1024,
+    // Tests only (the compiled-binary smoke test): no AppleScript cookie, the fake server needs none.
+    const { cookie, key } = process.env.PAJAMA_ITERM2_NO_COOKIE === "1" ? { cookie: "", key: "" } : await requestCookie();
+    const dial = unixDial(this.socketPath);
+    try {
+      await new Promise<void>((resolve, reject) => {
+        let settled = false;
+        const fail = (e: Error) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          try { ws.terminate(); } catch { /* already gone */ }
+          reject(e);
+        };
+        const ws = new WebSocket(dial.url, ["api.iterm2.com"], {
+          ...(dial.createConnection ? { createConnection: dial.createConnection } : {}),
+          headers: {
+            Origin: "ws://localhost/",
+            "x-iterm2-library-version": "node 1.0",
+            "x-iterm2-advisory-name": "Pajama",
+            "x-iterm2-disable-auth-ui": "true",
+            ...(cookie ? { "x-iterm2-cookie": cookie, "x-iterm2-key": key } : {}),
+          },
+          perMessageDeflate: false,
+          maxPayload: 256 * 1024 * 1024,
+        });
+        const timer = setTimeout(() => fail(new Error("iTerm2 API socket did not answer")), CONNECT_TIMEOUT_MS);
+        ws.binaryType = "nodebuffer";
+        ws.once("upgrade", (res) => {
+          this.protocolVersion = String(res.headers["x-iterm2-protocol-version"] || "");
+        });
+        ws.once("open", () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          this.ws = ws;
+          resolve();
+        });
+        ws.once("unexpected-response", (_req, res) => {
+          fail(new Error(`iTerm2 rejected the API connection (HTTP ${res.statusCode})`));
+        });
+        // Every error, not just the first: an "error" without a listener would kill the process.
+        // Before open it fails the attempt, after it the "close" that follows reconnects.
+        ws.on("error", (e) => {
+          if (!settled) fail(e instanceof Error ? e : new Error(String(e)));
+          else log.warn("iterm2 socket error", { err: String((e as Error)?.message ?? e) });
+        });
+        ws.on("message", (data: Buffer) => this.onMessage(data));
+        ws.on("close", () => {
+          if (!settled) fail(new Error("iTerm2 API socket closed before it opened"));
+          if (this.ws !== ws) return;
+          this.ws = null;
+          for (const [, p] of this.pending) { clearTimeout(p.timer); p.reject(new Error("iTerm2 connection closed")); }
+          this.pending.clear();
+          this.emit("close");
+        });
       });
-      ws.binaryType = "nodebuffer";
-      ws.once("upgrade", (res) => {
-        this.protocolVersion = String(res.headers["x-iterm2-protocol-version"] || "");
-      });
-      ws.once("open", () => { this.ws = ws; resolve(); });
-      ws.once("unexpected-response", (_req, res) => {
-        reject(new Error(`iTerm2 rejected the API connection (HTTP ${res.statusCode})`));
-      });
-      ws.once("error", (e) => reject(e));
-      ws.on("message", (data: Buffer) => this.onMessage(data));
-      ws.on("close", () => {
-        this.ws = null;
-        for (const [, p] of this.pending) { clearTimeout(p.timer); p.reject(new Error("iTerm2 connection closed")); }
-        this.pending.clear();
-        this.emit("close");
-      });
-    });
+    } finally {
+      dial.cleanup(); // a connected unix socket no longer needs its path
+    }
     log.info("iterm2 connected", { protocol: this.protocolVersion });
   }
 

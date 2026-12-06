@@ -91,6 +91,46 @@ do {
     check(code(.init(sessionId: "s", action: .key("enter!"), expect: "idle", dialogHash: nil, machineId: "m"), true) == "E_BAD_KEY", "unknown key refused")
 }
 
+// MARK: Notification Yes and the watch policy (security audit findings 1 and 2)
+
+do {
+    let h = String(repeating: "cd", count: 32)
+    func obj(_ r: ClientRequest) -> [String: Any]? {
+        guard let d = try? r.encoded(id: "p") else { return nil }
+        return try? JSONSerialization.jsonObject(with: d) as? [String: Any]
+    }
+    // The alerted hash and tool come from the push; junk is dropped.
+    let ref = PushRef.from(userInfo: ["pajama": ["machineId": "5318aec52581d563", "sessionId": "s1", "tool": "Read", "promptHash": h]])
+    check(ref?.promptHash == h && ref?.tool == "Read", "push ref keeps the alerted prompt hash and tool")
+    let junk = PushRef.from(userInfo: ["pajama": ["machineId": "5318aec52581d563", "sessionId": "s1", "tool": "Bash; rm", "promptHash": h.uppercased()]])
+    check(junk?.promptHash == nil && junk?.tool == nil, "push ref drops a malformed hash and tool")
+    // Yes only with the alerted hash, and only for a read-only tool when one is named.
+    check(PromptAnswerRule.mayAnswerYes(ref!), "notification Yes allowed: read-only tool with the alerted hash")
+    var bash = ref!; bash.tool = "Bash"
+    check(!PromptAnswerRule.mayAnswerYes(bash), "notification Yes refused for Bash even with a hash")
+    var noHash = ref!; noHash.promptHash = nil
+    check(!PromptAnswerRule.mayAnswerYes(noHash), "notification Yes refused without the alerted hash (older bridge)")
+    var direct = ref!; direct.tool = nil
+    check(PromptAnswerRule.mayAnswerYes(direct) && PromptAnswerRule.alertedHash(direct) == h,
+          "direct push: Yes bound to the pushed hash, the bridge checks the tool")
+    // The answer carries the pushed hash and via push.
+    let yes = obj(.input(sessionId: "s1", text: "1", requireClaude: true, expect: "waiting", dialogHash: h, via: "push"))
+    check(yes?["t"] as? String == "input" && yes?["dialogHash"] as? String == h && yes?["via"] as? String == "push"
+          && yes?["expect"] as? String == "waiting" && yes?["requireClaude"] as? Bool == true, "notification Yes frame: pushed hash, via push")
+    let no = obj(.key(sessionId: "s1", key: .esc, requireClaude: true, expect: "waiting", dialogHash: h, via: "push"))
+    check(no?["key"] as? String == "esc" && no?["via"] as? String == "push", "notification No frame: esc, via push")
+    check(obj(.input(sessionId: "s1", text: "x"))?["via"] == nil, "plain input has no via")
+    // watch.policy.set: presets cleaned, no "\r", capped; the setting goes along.
+    let pol = obj(WatchPolicyRule.request(presets: ["continue", "run the tests", "continue", "  ", "a\u{202e}b", String(repeating: "x", count: 80)], promptAnswers: true))
+    let presets = pol?["presets"] as? [String]
+    check(pol?["t"] as? String == "watch.policy.set" && pol?["promptAnswers"] as? Bool == true, "watch.policy.set frame")
+    check(presets?.first == "continue" && presets?[1] == "run the tests" && presets?.count == 3
+          && presets?.contains("a\u{202e}b") == false && presets?.last?.count == 60 && presets?.allSatisfy({ !$0.contains("\r") }) == true,
+          "watch presets: deduped, bidi entry dropped, at most 60 characters, no Enter")
+    let off = obj(WatchPolicyRule.request(presets: [], promptAnswers: false))
+    check((off?["presets"] as? [String])?.isEmpty == true && off?["promptAnswers"] as? Bool == false, "empty preset list registers too")
+}
+
 // MARK: Start Claude (ROUND2 item 1): tab.create claude flag and claude.start
 
 func frame(_ r: ClientRequest, id: String) -> [String: Any]? {

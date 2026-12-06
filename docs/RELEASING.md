@@ -72,6 +72,72 @@ CSR from Keychain Access. Then export it with its key as .p12 and run `base64 -i
 For the notary key: App Store Connect, Users and Access, Integrations, App Store Connect API, "+" with role Developer.
 Locally, `xcrun notarytool store-credentials clusty-notary` once and `NOTARY_PROFILE=clusty-notary` work as well.
 
+## Release signing (SHA256SUMS.sig)
+
+`install.sh` installs only when the release's `SHA256SUMS` carries a valid signature from the Clusty release key,
+then checks the build's SHA-256 against it. A GitHub account or token takeover can replace binaries and
+`SHA256SUMS`, but cannot sign, because the private key never touches GitHub.
+
+| What | Where |
+|---|---|
+| Private key (ed25519, passphrase protected) | `~/.clusty-release/release-signing-key` on the founder's Mac, never in a repo or a CI secret |
+| Passphrase | macOS login Keychain, service `clusty-release-signing`, account `clusty` |
+| Public key | `site/clusty-release.pub` (served at https://clusty.lukashellesch.com/clusty-release.pub) and `CLUSTY_RELEASE_SIGNER` in `site/install.sh` |
+| Fingerprint | `SHA256:I3DdzwFPev1PCxncD9CjXoQ/izQyfB1wSeSVW613LG4` |
+| Signature format | OpenSSH `ssh-keygen -Y sign`, namespace `clusty-release`, identity `clusty-release` |
+
+Public key:
+
+```
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIKu3W9QZAkHx5A3JFpOMyrlbgTrHJqr6N5ckVFMwC/6 clusty-release
+```
+
+`scripts/sign-release.sh <tag>` downloads `SHA256SUMS` from the draft release, checks every line names an asset of
+that release, compares every listed file it finds in `dist/` (and with `--check-assets` every uploaded asset), shows
+the file, signs it (the passphrase goes from the Keychain to `ssh-keygen` through an askpass helper), verifies the
+signature with the key embedded in `install.sh`, and uploads `SHA256SUMS.sig`. It refuses a published release
+(unless `--allow-published`) and never replaces an existing `SHA256SUMS.sig`.
+
+Anyone can check a release by hand (OpenSSH 8.1 or newer):
+
+```sh
+printf 'clusty-release namespaces="clusty-release" %s\n' "$(cut -d' ' -f1,2 clusty-release.pub)" > allowed_signers
+ssh-keygen -Y verify -f allowed_signers -I clusty-release -n clusty-release -s SHA256SUMS.sig < SHA256SUMS
+shasum -a 256 -c SHA256SUMS --ignore-missing
+```
+
+Back up the key file and the Keychain item together. Losing them means a new key, a new `install.sh` and
+`clusty-release.pub`, and releases signed by the old key stop installing with the new script. A leaked key: make a
+new one (`scripts/sign-release.sh --init-key` after moving the old file away and deleting the Keychain item), ship the
+new `install.sh`, and re-sign the current release. `scripts/test-install.sh` (CI job `install-script`) checks that
+`install.sh` embeds `site/clusty-release.pub` and refuses tampered, unsigned or foreign-signed releases.
+
+Note: `ssh-keygen` must be installed where `install.sh` runs. Minimal Linux images without `openssh-client` get a
+clear error telling them to install it.
+
+## Immutable releases (GitHub setting)
+
+With immutable releases on, a published release's assets and tag cannot be changed or deleted, by anyone, including a
+stolen token. Assets can still be added while the release is a draft, which is when `sign-release.sh` runs.
+Turn it on once per repo (repo admin):
+
+```sh
+gh api -X PUT repos/TheXik/clusty/immutable-releases
+gh api repos/TheXik/clusty/immutable-releases   # {"enabled":true,...}
+```
+
+Or in the repo settings on GitHub (the releases section). `release.yml` uploads
+without `--clobber` as well, so a rerun never replaces an asset: delete the draft release and rerun instead.
+
+## Dependency install scripts
+
+The release build and the compiled-binary CI gate install with `scripts/ci-install.sh`: `npm ci --ignore-scripts`
+for `agent/` and `bridge/`, so no dependency's install script runs on the build runner. It then runs the bridge's
+own `link-relay-deps.mjs` by hand and checks node-pty: the version and sha512 in `bridge/package-lock.json` must equal
+the pin in the script, and the prebuilt addon for the runner (shipped in that npm tarball for darwin-arm64,
+darwin-x64, linux-x64, linux-arm64) must load and run a child in a PTY. The binary itself contains no node-pty (a
+stub replaces it). Bumping node-pty means updating the pin in `scripts/ci-install.sh` on purpose.
+
 ## Release steps
 
 1. Set the version in `bridge/package.json` (the app, the binary and the packages read it from the tag in CI).
@@ -79,17 +145,20 @@ Locally, `xcrun notarytool store-credentials clusty-notary` once and `NOTARY_PRO
 3. `release.yml` runs: binaries (Ubuntu, all four targets), gate (pty and relay end to end against the
    linux-x64, linux-arm64 and darwin-arm64 binaries), mac (sign and notarize the macOS CLI binaries, build both
    DMGs, notarize and staple them), publish (tarballs, debs, SHA256SUMS, Homebrew files, upload to a draft
-   GitHub Release).
-4. Open the draft release, check the assets and the notes, publish it. `install.sh` follows `latest` from now on.
-5. Homebrew: download the `homebrew` artifact of the run and copy `Formula/clusty.rb` and `Casks/clusty.rb` into
+   GitHub Release, never replacing an existing asset).
+4. Sign the draft on the founder's Mac: `scripts/sign-release.sh v0.2.0 --check-assets` (downloads the assets once to
+   compare them, drop the flag to skip that). It uploads `SHA256SUMS.sig`. Without it `install.sh` refuses the release.
+5. Open the draft release, check the assets (`SHA256SUMS.sig` must be there) and the notes, publish it.
+   `install.sh` follows `latest` from now on.
+6. Homebrew: download the `homebrew` artifact of the run and copy `Formula/clusty.rb` and `Casks/clusty.rb` into
    the tap repo `TheXik/homebrew-tap`, commit there.
-6. Smoke test on a clean Mac and a clean Ubuntu box: `curl -fsSL https://clusty.lukashellesch.com/install.sh | sh`,
-   `clusty doctor`, `clusty pair`.
+7. Smoke test on a clean Mac and a clean Ubuntu box: `curl -fsSL https://clusty.lukashellesch.com/install.sh | sh`
+   (it must print `Signature OK`), `clusty doctor`, `clusty pair`.
 
 The same by hand on a Mac (no upload):
 
 ```sh
-cd bridge && npm ci && npm run fetch-proto && (cd ../agent && npm ci)
+sh scripts/ci-install.sh && cd bridge && npm run fetch-proto
 bun scripts/build-binary.mjs --version 0.2.0              # dist/clusty-0.2.0-* (needs bun)
 CLUSTY_TEST_BIN=$PWD/../dist/clusty-0.2.0-darwin-arm64 node --test test/pty.test.ts test/binary-relay.test.ts
 cd .. && bash packaging/macos/sign-cli.sh 0.2.0           # no-op without a Developer ID

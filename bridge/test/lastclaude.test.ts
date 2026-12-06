@@ -61,10 +61,10 @@ test("after /clear the new chat wins, or the previous one while the new has no t
 
 test("claudeCommand: --resume <id> only for a UUID, cd back only to a safe folder", () => {
   const main = { id: "main", label: "Main", dir: null };
-  assert.equal(claudeCommand(main, { resume: true, resumeId: A }), `claude --resume ${A} --permission-mode auto`);
-  assert.equal(claudeCommand(main, { resume: true, resumeId: A, resumeCwd: "/Users/x/code/app" }), `cd '/Users/x/code/app' && claude --resume ${A} --permission-mode auto`);
-  assert.equal(claudeCommand(main, { resume: true, resumeId: A, resumeCwd: "/tmp/x'; rm -rf ~; '" }), "claude --continue --permission-mode auto");
-  assert.equal(claudeCommand(main, { resume: true, resumeId: null }), "claude --continue --permission-mode auto");
-  assert.equal(claudeCommand(main, { resume: true, resumeId: "x; rm" }), "claude --continue --permission-mode auto");
-  assert.equal(claudeCommand(main, { resume: false, resumeId: A }), "claude --permission-mode auto");
+  assert.equal(claudeCommand(main, { resume: true, resumeId: A }), `claude --resume ${A} --permission-mode default`);
+  assert.equal(claudeCommand(main, { resume: true, resumeId: A, resumeCwd: "/Users/x/code/app" }), `cd '/Users/x/code/app' && claude --resume ${A} --permission-mode default`);
+  assert.equal(claudeCommand(main, { resume: true, resumeId: A, resumeCwd: "/tmp/x'; rm -rf ~; '" }), "claude --continue --permission-mode default");
+  assert.equal(claudeCommand(main, { resume: true, resumeId: null }), "claude --continue --permission-mode default");
+  assert.equal(claudeCommand(main, { resume: true, resumeId: "x; rm" }), "claude --continue --permission-mode default");
+  assert.equal(claudeCommand(main, { resume: false, resumeId: A }), "claude --permission-mode default");
 });

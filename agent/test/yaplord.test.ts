@@ -143,7 +143,7 @@ test('A7: one SDK turn per utterance, each say() resolves on its own result, in 
   h.agent.close();
 });
 
-test('A7 + ROUND8 item 5: approvals carry the utterance of their own turn, influence holds inside the turn that read and resets on the next utterance', async () => {
+test('A7 + audit #3: approvals carry the utterance of their own turn, influence holds inside the turn that read and stays for the next utterance', async () => {
   const h = harness(async function* (text, options) {
     if (text.includes('api ok')) await callTool(options, 'terminal_status', { sessionId: 'sess-4' });
     if (text.includes('send')) await options.canUseTool('mcp__yaplord__send_to_terminal', { sessionId: 'sess-5', text: 'fix the db' }, {});
@@ -156,12 +156,13 @@ test('A7 + ROUND8 item 5: approvals carry the utterance of their own turn, influ
   await h.agent.say('thanks, send the fix to the api fixes tab');
   assert.equal(h.approvals.length, 2);
   assert.equal(h.approvals[1].utterance, 'thanks, send the fix to the api fixes tab');
-  assert.equal(h.approvals[1].influencedByTerminalOutput, false, 'the next utterance starts clean');
+  assert.equal(h.approvals[1].influencedByTerminalOutput, true, 'the read text is still in the model context');
+  assert.equal(h.approvals[1].tier, 3, 'not his literal words after a read: tier 3 in the next turn too');
   assert.equal(h.approvals[1].actionBytes.length > 0, true, 'still a signed approval');
   h.agent.close();
 });
 
-test('ROUND8: a dictated "run the tests" into a Claude tab in a fresh turn is tier 2 with a read-back, spoken once', async () => {
+test('ROUND8: a dictated "run the tests" into a Claude tab in a fresh context is tier 2 with a read-back, spoken once', async () => {
   const h = harness(async function* (text, options) {
     if (text.includes('going on')) await callTool(options, 'brief_me', {});
     if (text.includes('run the tests')) {
@@ -172,10 +173,12 @@ test('ROUND8: a dictated "run the tests" into a Claude tab in a fresh turn is ti
     yield result();
   });
   await h.agent.say("what's going on");
+  // The briefing stays in the model context until reset clears it (audit #3).
+  h.agent.reset();
   await h.agent.say('tell the api fixes tab to run the tests');
   assert.equal(h.approvals.length, 1);
   const a = h.approvals[0];
-  assert.equal(a.influencedByTerminalOutput, false, 'the briefing of the turn before does not carry over');
+  assert.equal(a.influencedByTerminalOutput, false, 'reset cleared the briefing with the context');
   assert.equal(a.tier, 2);
   assert.equal(a.readBack, 'Check your phone to approve sending "run the tests" to the SERVER tab.');
   const lines = msgs(h.emitted).filter((m) => m.startsWith('Check your phone'));

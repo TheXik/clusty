@@ -75,11 +75,12 @@ final class BridgeController: ObservableObject {
     private var openPipes = 0
     private var pendingExit: (status: Int32, signaled: Bool)?
 
-    /// The checkout this app was compiled from (a developer build), found from this source file's
-    /// path at compile time. "" when that folder holds no bridge (a release build on another machine).
+    /// The checkout a developer build came from: build.sh writes it into the installed app's Info.plist
+    /// (`ClustyRepoPath`) in dev mode only, so no path is compiled into the binary and a release build
+    /// has none. "" when the key is missing or that folder holds no bridge.
     static let defaultRepo: String = {
-        var url = URL(fileURLWithPath: #filePath)
-        for _ in 0..<5 { url.deleteLastPathComponent() } // file, PajamaBridge, Sources, PajamaBridge, mac
+        guard let path = Bundle.main.object(forInfoDictionaryKey: "ClustyRepoPath") as? String, !path.isEmpty else { return "" }
+        let url = URL(fileURLWithPath: path)
         return FileManager.default.fileExists(atPath: url.appendingPathComponent("bridge/src/cli.ts").path) ? url.path : ""
     }()
 

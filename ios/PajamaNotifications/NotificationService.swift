@@ -49,7 +49,20 @@ final class NotificationService: UNNotificationServiceExtension {
         // machine and tab (PushRef.from validates every id).
         var userInfo = content.userInfo
         userInfo.removeValue(forKey: "c")
-        if let ids = p.ids { userInfo["pajama"] = ids }
+        var ids = p.ids ?? [:]
+        // Prompt alerts: the phone decides whether Yes is offered (PromptPush). Only then do the tool
+        // and the alerted prompt's hash reach the app, which answers with that hash and nothing else.
+        ids.removeValue(forKey: "tool")
+        ids.removeValue(forKey: "promptHash")
+        if let d = PromptPush.decide(category: p.category, body: content.body, prompt: p.prompt) {
+            content.categoryIdentifier = d.category
+            content.body = String(d.body.prefix(1000))
+            if let tool = d.tool, let hash = d.promptHash {
+                ids["tool"] = tool
+                ids["promptHash"] = hash
+            }
+        }
+        if !ids.isEmpty { userInfo["pajama"] = ids }
         content.userInfo = userInfo
     }
 }

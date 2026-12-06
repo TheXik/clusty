@@ -120,9 +120,9 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
+      # Same install as release.yml: no dependency install scripts (scripts/ci-install.sh).
       - run: |
-          npm ci --prefix agent
-          npm ci --prefix bridge
+          sh scripts/ci-install.sh
           npm run fetch-proto --prefix bridge
       - name: build the binary for this runner
         working-directory: bridge
@@ -142,3 +142,17 @@ jobs:
         env:
           CLUSTY_TEST_BIN: ${{ github.workspace }}/dist/clusty-ci-${{ matrix.target }}
         run: node --test --test-timeout=120000 test/pty.test.ts test/binary-relay.test.ts
+      - name: iTerm2 unix socket against the binary (fake iTerm2 server)
+        if: runner.os == 'macOS'
+        working-directory: bridge
+        env:
+          CLUSTY_TEST_BIN: ${{ github.workspace }}/dist/clusty-ci-${{ matrix.target }}
+        run: node --test --test-timeout=120000 test/binary-iterm2.test.ts
+
+  install-script:
+    name: install.sh signature checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: bash scripts/test-install.sh

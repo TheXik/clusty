@@ -91,7 +91,7 @@ test("resume types claude --continue on tmux, with and without an account, and o
     try { panes = execFileSync("tmux", ["-L", socket, "-f", "/dev/null", "capture-pane", "-p", "-t", String(created.sessionId).replace(/^p/, "%")], { encoding: "utf8" }); } catch (x) { panes = String(x); }
     throw new Error(`${(e as Error).message}\n--- pane ---\n${panes.trim().slice(-1500)}`);
   });
-  assert.deepEqual(runs(), [`${account.dir}|--continue --permission-mode auto`]);
+  assert.deepEqual(runs(), [`${account.dir}|--continue --permission-mode default`]);
 
   // 2. claude.start with resume and no account: main, so no CLAUDE_CONFIG_DIR.
   const idle = async () => {
@@ -103,14 +103,14 @@ test("resume types claude --continue on tmux, with and without an account, and o
   assert.equal(resumed.account, "main");
   assert.equal(resumed.resume, true);
   await until(() => runs().length === 2, "fake claude ran after claude.start resume");
-  assert.equal(runs()[1], "-|--continue --permission-mode auto");
+  assert.equal(runs()[1], "-|--continue --permission-mode default");
 
   // 3. An old phone never sends resume: plain claude, the reply says resume false.
   await idle();
   const old = await call(JSON.stringify({ t: "claude.start", id: "3", sessionId: sid, account: "work" }));
   assert.equal(old.resume, false);
   await until(() => runs().length === 3, "fake claude ran for the old phone");
-  assert.equal(runs()[2], `${account.dir}|--permission-mode auto`);
+  assert.equal(runs()[2], `${account.dir}|--permission-mode default`);
 
   // 4. Bad input types nothing.
   await idle();
@@ -119,4 +119,24 @@ test("resume types claude --continue on tmux, with and without an account, and o
   await sleep(500);
   assert.equal(runs().length, 3, "no extra claude runs");
   assert.ok(server.machine.features.includes("resume"), "hello advertises resume");
+
+  // 5. Watch scope (finding #1): Claude only in folders the iPhone itself started Claude in lately.
+  const other = path.join(root, "other");
+  fs.mkdirSync(other, { recursive: true });
+  const watchConn = { deviceId: "PAJAMA-TEST", scope: "watch", send: (o: unknown) => sent.push(JSON.stringify(o)) };
+  const strangerWatch = { deviceId: "OTHER-DEVICE", scope: "watch", send: (o: unknown) => sent.push(JSON.stringify(o)) };
+  await assert.rejects(s.dispatch(watchConn, { t: "tab.create", id: "6", claude: true, cwd: other }), /folder you used from the iPhone recently/);
+  await assert.rejects(s.dispatch(watchConn, { t: "tab.create", id: "7", claude: true }), /folder you used from the iPhone recently/, "no cwd: refused");
+  await assert.rejects(s.dispatch(strangerWatch, { t: "tab.create", id: "8", claude: true, cwd: work }), /recently/, "another device's folders do not count");
+  const n = sent.length;
+  await s.dispatch(watchConn, { t: "tab.create", id: "10", claude: true, cwd: work });
+  assert.equal(JSON.parse(sent[n]).t, "ok", "a recent folder from the iPhone");
+  // A plain tab (no Claude start) in another folder: claude.start from the watch is refused there.
+  const plain = await call(JSON.stringify({ t: "tab.create", id: "11", cwd: other }));
+  await until(async () => { const [j] = await server.iterm.sessionVars(String(plain.sessionId), ["jobName"]); return j === "zsh"; }, "plain tab shell");
+  await sleep(3500);
+  await assert.rejects(s.dispatch(watchConn, { t: "claude.start", id: "12", sessionId: plain.sessionId }), /folder you used from the iPhone recently/);
+  const before = runs().length;
+  await sleep(500);
+  assert.equal(runs().length, before, "nothing typed for a refused watch start");
 });

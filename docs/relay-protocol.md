@@ -284,13 +284,14 @@ The phone sends `pushToken {platform, env, token}` to the relay after every admi
 ### Sealing (bridge)
 
 ```
-plaintext = UTF-8 JSON {"title","body","ids"?,"category"?,"thread"?,"quiet"?}
+plaintext = UTF-8 JSON {"title","body","ids"?,"category"?,"thread"?,"quiet"?,"prompt"?}
 nonce     = 12 random bytes
 ad        = lp("clusty/v2 push") || lp(roomId)
 sealed    = 0x02 || nonce || ChaChaPoly.seal(pushEncKey, nonce, plaintext, ad)    (ciphertext || 16-byte tag)
 ct        = b64url(sealed)
 ```
 
+- `prompt` (only on "A terminal needs you"): `{"tool": string|null, "command": string, "hash": 64 hex, "readOnly": bool}`, read from the screen when the alert is sent. `command` is one line of at most 100 code points. `category` is `CLAUDE_PROMPT` (Yes and No) only when `readOnly` is true, else `CLAUDE_PROMPT_OPEN`. A notification answer sends `via: "push"` with `dialogHash` = `prompt.hash`, and the bridge accepts a Yes only for that hash and a read-only tool (`E_OPEN_TO_APPROVE` otherwise). Direct APNs pushes carry only the hash (`pajama.promptHash`), never the tool or command.
 - `ct` MUST be 40 to 3072 characters. 3072 b64url characters are 2304 bytes, so the plaintext is at most 2275 bytes. The cap keeps the APNs payload under Apple's 4096-byte limit after base64 and the `aps` dictionary.
 - `ids` holds opaque ids for deep links (`sessionId`, `tabId`, `machineId`, ...). Title and body follow the v1 wording rules: fixed phrases, never tab titles or screen text, even though they are now encrypted.
 - Collapse id: `collapseId = b64url(HMAC(collapseKey, UTF-8 key)[0..16])`, 22 characters, for example the key `"done:<sessionId>"`. The relay and Apple see only the HMAC.

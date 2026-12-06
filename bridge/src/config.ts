@@ -128,6 +128,18 @@ export interface Config {
   monitorDir: string | null;
   /** Hosted relay (v2), on by default, null = off. Direct Tailscale mode runs either way when Tailscale is up. */
   relay?: RelayConfig | null;
+  /** config.json `claude.permissionMode`: the mode every Claude started from the phone runs in. Default "default". */
+  claudePermissionMode?: ClaudePermissionMode;
+}
+
+/** Claude Code permission modes the bridge may start Claude in. Never bypassPermissions. */
+export const CLAUDE_PERMISSION_MODES = ["default", "acceptEdits", "auto", "plan"] as const;
+export type ClaudePermissionMode = (typeof CLAUDE_PERMISSION_MODES)[number];
+
+/** config.json `claude: {permissionMode}`. "default" (Claude asks before risky steps) unless a listed mode is set. */
+export function claudePermissionMode(claude: unknown): ClaudePermissionMode {
+  const v = claude && typeof claude === "object" && !Array.isArray(claude) ? (claude as Record<string, unknown>).permissionMode : undefined;
+  return (CLAUDE_PERMISSION_MODES as readonly unknown[]).includes(v) ? v as ClaudePermissionMode : "default";
 }
 
 export interface AutoTrustConfig {
@@ -236,5 +248,6 @@ export function loadConfig(): Config {
     quietHoursTimeZone: timeZone(user.quietHoursTimeZone),
     monitorDir: expandHome(process.env.PAJAMA_MONITOR_DIR) ?? expandHome(user.monitorDir),
     relay: parseRelay(user.relay),
+    claudePermissionMode: claudePermissionMode(user.claude),
   };
 }

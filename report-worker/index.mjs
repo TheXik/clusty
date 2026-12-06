@@ -13,10 +13,12 @@ const SECRET = [
   /(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S+/gi,
 ];
 const scrub = (s) => SECRET.reduce((t, re) => t.replace(re, '[redacted]'), s);
-const clean = (v, n) => scrub(String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')).slice(0, n);
+// Slack treats <...> as links and mentions (<!channel>, <https://x|label>): escape so report text stays plain text.
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const clean = (v, n) => esc(scrub(String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')).slice(0, n));
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), {
-  status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*' },
+  status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', },
 });
 
 // Reads first and writes only while under the limit, so a flood cannot burn the free KV writes.
@@ -29,7 +31,8 @@ async function count(env, key, ttl, max) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
-    if (req.method === 'OPTIONS') return new Response(null, { headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type' } });
+    // No CORS: agents call this with curl, a web page has no business posting reports.
+    if (req.headers.has('origin')) return json({ error: 'not from a browser' }, 403);
     if (url.pathname !== '/v1/report' || req.method !== 'POST') return json({ error: 'POST /v1/report' }, 404);
     const len = Number(req.headers.get('content-length') ?? 0);
     if (len > 8192) return json({ error: 'too large, max 8 KB' }, 413);
@@ -59,12 +62,12 @@ export default {
     const s = await fetch('https://slack.com/api/chat.postMessage', {
       method: 'POST',
       headers: { authorization: `Bearer ${env.SLACK_BOT_TOKEN}`, 'content-type': 'application/json; charset=utf-8' },
-      body: JSON.stringify({ channel: env.SLACK_CHANNEL, text, unfurl_links: false, unfurl_media: false }),
+      body: JSON.stringify({ channel: env.SLACK_CHANNEL, text, parse: 'none', link_names: false, unfurl_links: false, unfurl_media: false }),
     }).then((x) => x.json()).catch(() => ({}));
 
     let mailed = false;
     try {
-      const plain = text.replace(/[*`]/g, '').replace(/:rotating_light: /, '');
+      const plain = text.replace(/[*`]/g, '').replace(/:rotating_light: /, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
       const raw = [
         `From: Clusty reports <${env.MAIL_FROM}>`, `To: ${env.MAIL_TO}`,
         `Subject: Clusty setup problem ${id}: ${(r.step || r.error).slice(0, 80).replace(/[\r\n]+/g, ' ')}`,

@@ -90,6 +90,9 @@ fi
 if [[ $MODE == release ]]; then
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$STAGE/Contents/Info.plist"
   /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${CLUSTY_BUILD_NUMBER:-$VERSION}" "$STAGE/Contents/Info.plist"
+else
+  # Developer build only: the default repo folder (Settings). Never in a release, so no path ships.
+  plutil -insert ClustyRepoPath -string "$REPO" "$STAGE/Contents/Info.plist"
 fi
 
 # App icon: every size of the macOS master into an .icns.
