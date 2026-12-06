@@ -13,7 +13,7 @@ You are a coding agent (Claude Code, Codex or similar) helping your user set up 
 curl -fsSL https://clusty.lukashellesch.com/install.sh | sh
 ```
 
-The installer verifies a SHA-256 checksum and puts `clusty` in `~/.local/bin`. If `clusty` is not on PATH afterwards, use the full path `~/.local/bin/clusty` and tell the user which line to add to their shell config (the installer prints it).
+The installer verifies a signed SHA-256 checksum (it needs `ssh-keygen`, present on macOS and normal Linux) and puts `clusty` in `~/.local/bin`. If `clusty` is not on PATH afterwards, use the full path `~/.local/bin/clusty` and tell the user which line to add to their shell config (the installer prints it).
 
 Check: `~/.local/bin/clusty version` prints `clusty 0.1.x`.
 
@@ -27,13 +27,7 @@ nohup ~/.local/bin/clusty serve > ~/.clusty-serve.log 2>&1 &
 
 Wait 5 seconds, then read `~/.clusty-serve.log`. Success looks like `Clusty is running`.
 
-Known issue in 0.1.0 on macOS with iTerm2: `serve` exits with `uncaught exception: Error: Unhandled error. (ErrorEvent ...)`. Workaround: start it with plain terminal tabs instead:
-
-```sh
-PAJAMA_BACKEND=pty nohup ~/.local/bin/clusty serve > ~/.clusty-serve.log 2>&1 &
-```
-
-Then send a problem report (step 6) so it gets fixed.
+If `serve` exits right away, read the log, try once more, and if it still fails send a problem report (step 6).
 
 `~/.local/bin/clusty doctor` lists what works. Warnings about agent hooks for tools the user does not have (codex, gemini, agy) are fine.
 
@@ -62,7 +56,7 @@ Before sending, remove anything personal: replace the home folder path with `~`,
 ```sh
 curl -sS -X POST https://report.clusty.lukashellesch.com/v1/report \
   -H 'content-type: application/json' \
-  -d '{"agent":"Claude Code","os":"macOS 26 arm64","clusty":"0.1.0","step":"clusty serve","error":"the exact error text","tried":"what you already tried","log":"last log lines"}'
+  -d '{"agent":"Claude Code","os":"macOS 26 arm64","clusty":"0.1.1","step":"clusty serve","error":"the exact error text","tried":"what you already tried","log":"last log lines"}'
 ```
 
 Fields: `step` and `error` are required. Optional: `agent`, `os`, `clusty` (version), `tried`, `log` (max 3000 characters), `contact` (only if the user wants an answer and gives you an e-mail or GitHub name). The answer contains a report `id`, tell it to the user.
