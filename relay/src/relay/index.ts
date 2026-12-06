@@ -4,6 +4,7 @@ import { CONNECT_PATH, ROLE_HEADER, ROOM_HEADER, isRoomHex } from "../../client/
 import type { Env } from "./env.ts";
 
 export { RoomDO } from "./room.ts";
+export { ConnectLimiter } from "./limiter.ts";
 
 export function notFound(): Response {
   return new Response("not found\n", { status: 404, headers: { "content-type": "text/plain", "cache-control": "no-store" } });
@@ -22,6 +23,12 @@ export default {
       isRoomHex(room) &&
       (role === "bridge" || role === "phone");
     if (!ok) return notFound();
+    // Exact per-IP connect limit before a room is touched (see limiter.ts for why not a rate limit rule).
+    const ip = req.headers.get("cf-connecting-ip");
+    if (ip && env.LIMITER) {
+      const allowed = await env.LIMITER.get(env.LIMITER.idFromName(ip)).hit();
+      if (!allowed) return new Response("slow down\n", { status: 429, headers: { "content-type": "text/plain", "cache-control": "no-store", "retry-after": "60" } });
+    }
     const stub = env.ROOMS.get(env.ROOMS.idFromName(room));
     return stub.fetch(req);
   },

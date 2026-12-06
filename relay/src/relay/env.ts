@@ -4,6 +4,8 @@ export interface Env {
   ROOMS: DurableObjectNamespace<RoomDO>;
   /** Service binding to the push worker. Missing = push off (E_PUSH_OFF). */
   PUSH?: Fetcher;
+  /** Per-IP connect limiter (limiter.ts). Missing = no per-IP limit. */
+  LIMITER?: DurableObjectNamespace<import("./limiter.ts").ConnectLimiter>;
   /** Quotas, all optional strings (wrangler vars). Defaults in limits(). */
   FRAMES_PER_SEC?: string;
   FRAMES_BURST?: string;

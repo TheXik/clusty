@@ -22,6 +22,10 @@ async function pairedPhone(): Promise<{ f: ReturnType<typeof fixture>; bridge: S
   return { f, bridge, phone: p, key, ch };
 }
 
+function toHexRoom(): string {
+  return [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 describe("uniform HTTP surface", () => {
   it("answers every malformed request with the same 404", async () => {
     const room = "a".repeat(64);
@@ -203,6 +207,25 @@ describe("routing", () => {
 });
 
 describe("quotas", () => {
+  it("limits new connections per client IP before any room is touched (WebSocket upgrades escape zone rate limits)", async () => {
+    const ip = `198.51.100.${Math.floor(Math.random() * 200) + 1}`;
+    const codes: number[] = [];
+    for (let i = 0; i < 24; i++) {
+      const room = toHexRoom();
+      const res = await relayFetch(connectReq(room, "bridge", { "cf-connecting-ip": ip }));
+      codes.push(res.status);
+      res.webSocket?.accept();
+      res.webSocket?.close();
+    }
+    expect(codes.filter((c) => c === 101).length).toBe(20);
+    expect(codes.slice(20).every((c) => c === 429)).toBe(true);
+    // Another IP is not affected.
+    const other = await relayFetch(connectReq(toHexRoom(), "bridge", { "cf-connecting-ip": "203.0.113.7" }));
+    expect(other.status).toBe(101);
+    other.webSocket?.accept();
+    other.webSocket?.close();
+  });
+
   it("closes a sender that bursts over the frame rate with 4429", async () => {
     const { f } = await claimedRoom();
     const p = await admit(f.room, "phone", f.pairKey);

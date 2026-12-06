@@ -8,9 +8,10 @@
   "routes": [{ "pattern": "relay.clusty.lukashellesch.com", "custom_domain": true }],
   "preview_urls": false,
   "durable_objects": {
-    "bindings": [{ "name": "ROOMS", "class_name": "RoomDO" }]
+    "bindings": [{ "name": "ROOMS", "class_name": "RoomDO" }, { "name": "LIMITER", "class_name": "ConnectLimiter" }]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomDO"] }],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomDO"] }, { "tag": "v2", "new_sqlite_classes": ["ConnectLimiter"] }],
+  // LIMITER: exact per-IP limit, 20 new connections a minute (far above a real bridge, phone and watch).
   // Push credentials live only in the push worker, reached through this binding.
   "services": [{ "binding": "PUSH", "service": "clusty-push" }],
   "vars": {
