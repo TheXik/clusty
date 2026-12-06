@@ -72,8 +72,8 @@ try {
   newTurn("press escape in linkedin posts");
   const esc = await run("send_to_terminal", { sessionId: "sess-1", text: "", key: "esc" }, 1, "esc in an idle Claude tab");
   newTurn("start an api worker");
-  const spawn = await run("spawn_worker", { group: "WORK", title: "api", cwd: path.join(root, "proj"), task: "API work", objective: "line one\nline two" }, 2, "spawn from his words");
-  if (!spawn.readBack?.includes("API work")) fail("spawn read-back names the task");
+  const spawn = await run("spawn_worker", { group: "WORK", title: "api", cwd: path.join(root, "proj"), task: "API work", objective: "line one\nline two" }, 3, "spawn is always tier 3 (phone approval key)");
+  if (spawn.readBack) fail("tier 3 spawn carries no short read-back, the phone shows the full task");
   newTurn("close the thesis notes tab");
   const close = await run("close_tab", { tabId: "tab-3" }, 3, "close_tab");
 
