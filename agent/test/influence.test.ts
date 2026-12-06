@@ -86,7 +86,7 @@ for (const thread of [true, false]) {
     await h.agent.say('start a worker in web to fix the header');
     assert.equal(h.approvals.length, 3);
     assert.equal(h.approvals[2].influencedByTerminalOutput, false, 'reset clears the context and the flag');
-    assert.equal(h.approvals[2].tier, 2);
+    assert.equal(h.approvals[2].tier, 3, 'spawn_worker is always tier 3 (phone approval key only)');
     h.agent.close();
   });
 }

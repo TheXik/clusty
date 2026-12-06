@@ -236,12 +236,19 @@ export function describeAction(tool: ApprovalToolName, args: Record<string, unkn
 }
 
 /** argv for a worker tab. The prompt never appears in the command, only a fixed sentence and safe paths. */
-export function workerArgv(command: string | undefined, promptFile: string, promptDir: string): string[] {
+const WORKER_MODES = ['default', 'acceptEdits', 'auto', 'plan'] as const;
+/** Permission mode for workers: the bridge exports claude.permissionMode as PAJAMA_CLAUDE_PERMISSION_MODE. Anything else is "default". */
+export function workerPermissionMode(v = process.env.PAJAMA_CLAUDE_PERMISSION_MODE): string {
+  return (WORKER_MODES as readonly string[]).includes(String(v)) ? String(v) : 'default';
+}
+
+export function workerArgv(command: string | undefined, promptFile: string, promptDir: string, mode = workerPermissionMode()): string[] {
   const exe = command ? [command] : ['command', 'claude'];
   if (![...exe, promptFile, promptDir].every((p) => SAFE_PATH_RE.test(p))) {
     throw new InvalidArgs('worker command or prompt path contains unsafe characters');
   }
-  return [...exe, `Your task is in the file ${promptFile}. Read it and carry it out.`, '--add-dir', promptDir];
+  // Always explicit: without it a worker inherits defaultMode from the user's settings, which can be auto or bypass.
+  return [...exe, `Your task is in the file ${promptFile}. Read it and carry it out.`, '--add-dir', promptDir, '--permission-mode', workerPermissionMode(mode)];
 }
 
 /** Removes worker prompt folders older than maxAge. Best effort. */

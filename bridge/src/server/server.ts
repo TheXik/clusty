@@ -317,6 +317,8 @@ export class BridgeServer {
 
   constructor(opts: BridgeOptions) {
     this.cfg = opts.config;
+    // The agent's spawn_worker reads this, so voice-started workers get the same mode as phone-started Claude.
+    process.env.PAJAMA_CLAUDE_PERMISSION_MODE = this.cfg.claudePermissionMode;
     // "Any terminal" (PLAN.md): iTerm2 or tmux under their old ids, plus the Clusty PTY holders
     // under "pty-", merged into one backend. Everything below sees only the composite.
     const primary = this.cfg.backend === "tmux"

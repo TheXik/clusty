@@ -409,8 +409,10 @@ export function assess(
     if (mentionsCredentials(prompt)) w.push('task text mentions credentials');
     if (/dangerously-skip-permissions|bypassPermissions|skip (the )?permissions/i.test(prompt)) w.push('task text mentions skipping permissions');
     if (influencedByTerminalOutput) w.push('planned after reading terminal output, check the task text');
-    const risky = w.length > 1 || influencedByTerminalOutput !== false;
-    return { tier: risky ? 3 : 2, warnings: w };
+    // Always tier 3 (security audit 2026-12-06): a worker is a new Claude in any project under the worker
+    // roots, so the watch key, which has no Face ID, can never approve it. Only the phone's approval key can.
+    void influencedByTerminalOutput;
+    return { tier: 3, warnings: w };
   }
   const text = String(args.text);
   const key = String(args.key);

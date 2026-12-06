@@ -142,7 +142,7 @@ test('A17/A19: spawn_worker writes the prompt into its own 0600 folder, argv has
   assert.match(body, /\nWhen done: write your result, the test output and the git diff --stat to result\.md in the folder of this task file, then end with one line: DONE: <absolute path of that result\.md>\n$/);
   assert.equal(statSync(file).mode & 0o777, 0o600);
   assert.equal(statSync(path.dirname(file)).mode & 0o777, 0o700);
-  assert.deepEqual(argv.slice(2), ['--add-dir', path.dirname(file)]);
+  assert.deepEqual(argv.slice(2), ['--add-dir', path.dirname(file), '--permission-mode', 'default']);
   assert.notEqual(path.dirname(file), path.join(root, 'prompts'), 'not the shared prompt folder');
 });
 
@@ -268,6 +268,12 @@ test('workerArgv refuses unsafe paths and defaults to `command claude`', () => {
   assert.throws(() => workerArgv(undefined, '/tmp/$(x).md', '/tmp'));
   assert.throws(() => workerArgv('/bin/claude --dangerously-skip-permissions', '/tmp/a.md', '/tmp'));
   assert.deepEqual(workerArgv(undefined, '/tmp/a.md', '/tmp').slice(0, 2), ['command', 'claude']);
+});
+
+test('workers always get an explicit permission mode, never bypass', () => {
+  assert.deepEqual(workerArgv(undefined, '/tmp/a.md', '/tmp').slice(-2), ['--permission-mode', 'default']);
+  assert.deepEqual(workerArgv(undefined, '/tmp/a.md', '/tmp', 'auto').slice(-2), ['--permission-mode', 'auto']);
+  assert.deepEqual(workerArgv(undefined, '/tmp/a.md', '/tmp', 'bypassPermissions').slice(-2), ['--permission-mode', 'default']);
 });
 
 test('terminal_status answers from a fresh cache entry with the same Claude status, else reads live', async () => {
