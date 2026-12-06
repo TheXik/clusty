@@ -647,3 +647,8 @@ html:not(.js) .tablist { display: none; }
 .code pre { white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 56px; }
 .code pre code { overflow-wrap: anywhere; }
 .tabpanel ol.how p + p { margin-top: 10px; }
+
+/* Agent setup block on the install page */
+.agent-setup { margin-top: 28px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 28px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.agent-setup h3 { font-size: 20px; }
+.agent-setup .code pre { white-space: pre-wrap; }
