@@ -1,0 +1,18 @@
+{
+  // Clusty problem reports from setup agents. Deploy: wrangler deploy -c report-worker/wrangler.jsonc
+  // Secret: SLACK_BOT_TOKEN (Server Watch bot). Live at report.clusty.lukashellesch.com.
+  "name": "clusty-report",
+  "main": "index.mjs",
+  "compatibility_date": "2026-07-15",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "report.clusty.lukashellesch.com", "custom_domain": true }],
+  "kv_namespaces": [{ "binding": "KV", "id": "e82d69ca6893459fad56924d56b50eb1" }],
+  "vars": {
+    "SLACK_CHANNEL": "C0CQ0EG6QKB",
+    "MAIL_FROM": "clusty-reports@notify.lukashellesch.com",
+    "MAIL_TO": "maintainer-inbox@example.invalid"
+  },
+  "send_email": [{ "name": "EMAIL", "destination_address": "maintainer-inbox@example.invalid", "allowed_sender_addresses": ["clusty-reports@notify.lukashellesch.com"] }],
+  "observability": { "enabled": true }
+}

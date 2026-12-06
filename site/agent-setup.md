@@ -1,0 +1,76 @@
+# Set up Clusty (instructions for a coding agent)
+
+You are a coding agent (Claude Code, Codex or similar) helping your user set up Clusty on this computer. Clusty lets them see and control their terminals and coding agents from their phone. Follow the steps in order. Run each command yourself and check its output. Explain each step to the user in one short sentence. Never ask the user for passwords or API keys. Clusty needs none.
+
+## 1. Check the machine
+
+- Run `uname -sm`. Supported: macOS (arm64, x86_64) and Linux (x86_64, arm64), including Windows WSL2 with Ubuntu. Native Windows is not supported: tell the user to install WSL2 (`wsl --install -d Ubuntu` in PowerShell) and run you inside it.
+- On Linux and WSL, check `tmux -V`. If it is missing, ask the user to install it (`sudo apt install tmux` on Ubuntu). Do not run sudo yourself unless the user agrees.
+
+## 2. Install
+
+```sh
+curl -fsSL https://clusty.lukashellesch.com/install.sh | sh
+```
+
+The installer verifies a SHA-256 checksum and puts `clusty` in `~/.local/bin`. If `clusty` is not on PATH afterwards, use the full path `~/.local/bin/clusty` and tell the user which line to add to their shell config (the installer prints it).
+
+Check: `~/.local/bin/clusty version` prints `clusty 0.1.x`.
+
+## 3. Start the bridge
+
+Start it in the background and keep it running:
+
+```sh
+nohup ~/.local/bin/clusty serve > ~/.clusty-serve.log 2>&1 &
+```
+
+Wait 5 seconds, then read `~/.clusty-serve.log`. Success looks like `Clusty is running`.
+
+Known issue in 0.1.0 on macOS with iTerm2: `serve` exits with `uncaught exception: Error: Unhandled error. (ErrorEvent ...)`. Workaround: start it with plain terminal tabs instead:
+
+```sh
+PAJAMA_BACKEND=pty nohup ~/.local/bin/clusty serve > ~/.clusty-serve.log 2>&1 &
+```
+
+Then send a problem report (step 6) so it gets fixed.
+
+`~/.local/bin/clusty doctor` lists what works. Warnings about agent hooks for tools the user does not have (codex, gemini, agy) are fine.
+
+## 4. Get the phone app
+
+Tell the user to install the app:
+- iPhone: https://testflight.apple.com/join/ppEg2Byf (TestFlight beta, open now)
+- Android 9+: https://github.com/TheXik/clusty/releases/latest/download/clusty-android.apk (allow installs from this source when asked)
+
+## 5. Pair the phone
+
+Pairing needs the user: they scan a QR code and type a 6-digit code into the terminal. Ask the user to run this in their own terminal window (not through you, it waits for keyboard input):
+
+```sh
+clusty pair
+```
+
+Tell them: open the Clusty app, scan the QR code, then type the 6-digit code the phone shows into that terminal. When the phone shows their computer, setup is done.
+
+## 6. If something fails: send a problem report
+
+When a step fails and you cannot fix it in two tries, **ask the user first**: "Can I send a short problem report to the Clusty maintainer? It contains the step, the error and your OS, no personal data." Only send it if they say yes.
+
+Before sending, remove anything personal: replace the home folder path with `~`, drop usernames, hostnames, IP addresses, tokens and keys. Keep the error text and the last 30 log lines at most.
+
+```sh
+curl -sS -X POST https://report.clusty.lukashellesch.com/v1/report \
+  -H 'content-type: application/json' \
+  -d '{"agent":"Claude Code","os":"macOS 26 arm64","clusty":"0.1.0","step":"clusty serve","error":"the exact error text","tried":"what you already tried","log":"last log lines"}'
+```
+
+Fields: `step` and `error` are required. Optional: `agent`, `os`, `clusty` (version), `tried`, `log` (max 3000 characters), `contact` (only if the user wants an answer and gives you an e-mail or GitHub name). The answer contains a report `id`, tell it to the user.
+
+Limits: 5 reports per hour. Without a working network, tell the user to open an issue at https://github.com/TheXik/clusty/issues instead.
+
+## 7. Finish
+
+Tell the user in 3 lines: what is installed, that `clusty serve` must keep running (start it again after a reboot), and how to pair another phone later (`clusty pair`).
+
+Docs: https://clusty.lukashellesch.com/docs/ · Security: https://clusty.lukashellesch.com/security/

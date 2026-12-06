@@ -68,7 +68,7 @@
         <h3>Get the app on your phone</h3>
         <div class="app-btns">
           <a class="btn" data-testflight href="https://testflight.apple.com/join/ppEg2Byf" rel="noopener"><span style="--m:url(/assets/icons/apple.svg)" class="btn__ico" aria-hidden="true"></span>Join the TestFlight beta</a>
-          <p class="tf-note" data-testflight-note>Apple is reviewing the beta. If the link says it is full or closed, check back in a few hours.</p>
+          <p class="tf-note" data-testflight-note>The TestFlight beta is open. Install TestFlight first, then tap the link.</p>
           <p class="pending" data-testflight-pending hidden><b>iPhone and Apple Watch:</b> the TestFlight link is not up yet. Check back here soon.</p>
           <a class="btn btn--ghost" href="https://github.com/TheXik/clusty/releases/latest/download/clusty-android.apk"><span style="--m:url(/assets/icons/android.svg)" class="btn__ico" aria-hidden="true"></span>Download for Android</a>
         </div>
@@ -83,6 +83,12 @@
       </li>
     </ol>
     <p class="fineprint">No account, no payment and no Tailscale needed. Your phone connects through the hosted relay, encrypted end to end.</p>
+    <div class="agent-setup" id="agent">
+      <h3>Or let your coding agent do it</h3>
+      <p>Paste this into Claude Code, Codex or any coding agent on the computer. It installs Clusty, starts it, tells you when to scan the QR, and if something breaks it can send the maintainer a short problem report after asking you.</p>
+      <div class="code"><pre><code>Set up Clusty on this computer for me. Read https://<span data-domain>clusty.lukashellesch.com</span>/agent-setup.md and follow it step by step.</code></pre></div>
+      <p class="fineprint">The instructions are plain text, <a class="link" href="/agent-setup.md">read them first</a> if you like. Reports go to the maintainer only, with no personal data.</p>
+    </div>
   </div>
 </section>
 
@@ -135,7 +141,7 @@
 
         <div class="tabpanel" role="tabpanel" id="iphone" aria-labelledby="t-p-iphone">
           <ol class="how">
-            <li><div><h3>Join the TestFlight beta</h3><div class="app-btns"><a class="btn" data-testflight href="https://testflight.apple.com/join/ppEg2Byf" rel="noopener">Join the TestFlight beta</a></div><p class="tf-note" data-testflight-note>Apple is reviewing the beta. If the link says it is full or closed, check back in a few hours.</p><p class="pending" data-testflight-pending hidden>The TestFlight link is not up yet. Check back here soon.</p><p>Open the link on your iPhone. It asks you to install Apple's TestFlight app first, then installs Clusty. Needs iOS 26 or later.</p></div></li>
+            <li><div><h3>Join the TestFlight beta</h3><div class="app-btns"><a class="btn" data-testflight href="https://testflight.apple.com/join/ppEg2Byf" rel="noopener">Join the TestFlight beta</a></div><p class="tf-note" data-testflight-note>The TestFlight beta is open. Install TestFlight first, then tap the link.</p><p class="pending" data-testflight-pending hidden>The TestFlight link is not up yet. Check back here soon.</p><p>Open the link on your iPhone. It asks you to install Apple's TestFlight app first, then installs Clusty. Needs iOS 26 or later.</p></div></li>
             <li><div><h3>Apple Watch</h3><p>The watch app comes with the iPhone app and needs watchOS 26 or later. If it does not appear on your watch, install it from the Watch app on your iPhone.</p></div></li>
             <li><div><h3>Allow notifications</h3><p>The app asks once. Notifications say only which tab needs you, never what is on its screen.</p></div></li>
             <li><div><h3>Scan the QR and confirm the code</h3><p>Run <code>clusty pair</code> on your computer and scan the QR in the app. Type the 6-digit code the iPhone shows into the terminal, then tap I typed it on my computer.</p></div></li>
