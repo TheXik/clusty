@@ -23,7 +23,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macOS minutes are free only in the public repo: the private one runs Linux, the public export runs both.
+        os: ${{ github.repository == 'TheXik/clusty' && fromJSON('["ubuntu-latest","macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -48,7 +49,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macOS minutes are free only in the public repo: the private one runs Linux, the public export runs both.
+        os: ${{ github.repository == 'TheXik/clusty' && fromJSON('["ubuntu-latest","macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -65,7 +67,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macOS minutes are free only in the public repo: the private one runs Linux, the public export runs both.
+        os: ${{ github.repository == 'TheXik/clusty' && fromJSON('["ubuntu-latest","macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -82,6 +85,7 @@ jobs:
 
   ios-protocol:
     name: iOS protocol and relay vectors (macOS)
+    if: github.repository == 'TheXik/clusty'
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -107,9 +111,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-latest, target: linux-x64 }
-          - { os: macos-latest, target: darwin-arm64 }
+        include: ${{ fromJSON(github.repository == 'TheXik/clusty' && '[{"os":"ubuntu-latest","target":"linux-x64"},{"os":"macos-latest","target":"darwin-arm64"}]' || '[{"os":"ubuntu-latest","target":"linux-x64"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
