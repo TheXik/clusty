@@ -163,7 +163,7 @@
         <li>Works from any network your phone and your computer can reach the internet from.</li>
       </ul>
       <p>The relay only forwards messages that your phone and your bridge sealed with keys it never sees. It cannot read your terminals and cannot type into them. What it does see is listed in the <a href="/security/#relay">threat model</a>.</p>
-      <p>Two features need Tailscale direct mode for now: localhost preview and the voice assistant. Typing, approvals, notifications and dictation work through the relay.</p>
+      <p>Some features need Tailscale direct mode for now: localhost preview, the voice assistant and sending files or photos from the phone to the computer. Typing, approvals, notifications and dictation work through the relay.</p>
       <p>To turn the relay off and use Tailscale only, put <code>"relay": {"enabled": false}</code> in <code>~/.pajama/config.json</code>.</p>
 
       <h2 id="self-host">Self-hosting the relay</h2>

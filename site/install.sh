@@ -163,6 +163,7 @@ if [ "$os" = linux ]; then
     step "WSL without systemd: run 'tmux -L pajama new-session -d -s main' and keep '$clusty serve' open instead"
   fi
   step "tmux -L pajama attach" "(work here: these windows show up in the app)"
+  step "$clusty shims install" "(or: agents you start in any new tab show up)"
 else
   step "$clusty serve" "(keep it running, or: $clusty install, to start it at login)"
 fi

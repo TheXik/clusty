@@ -5,6 +5,7 @@ import { pajamaHome } from "../config.ts";
 import { isEntry } from "../runtime.ts";
 import { CLUSTY_BIN } from "./launcher.ts";
 import { attachCommand, listHolders, runCommand } from "./run.ts";
+import { wantsHelp } from "../help.ts";
 
 export { CLUSTY_BIN } from "./launcher.ts";
 
@@ -44,6 +45,18 @@ async function shims(args: string[]): Promise<number> {
 
 export async function main(argv: string[]): Promise<number> {
   const [cmd, ...rest] = argv;
+  if (wantsHelp(cmd, rest)) {
+    console.log(`usage:
+  clusty run [--] <agent> [args]   run an agent CLI in any terminal so the phone sees it (the shims do this)
+  clusty attach <id>               join a running session from another terminal (Ctrl-\\ detaches)
+  clusty ls                        list running sessions
+  clusty shims install|uninstall|status [--shell zsh,bash,fish]
+                                   shell functions so agents you start in any terminal show up in the app
+  clusty doctor                    check the bridge, shims, hooks and the network, print fixes
+
+All commands: clusty --help`);
+    return 0;
+  }
   try {
     switch (cmd) {
       case "run": return await runCommand(rest);

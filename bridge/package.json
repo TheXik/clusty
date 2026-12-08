@@ -1,6 +1,6 @@
 {
   "name": "pajama-bridge",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "type": "module",
   "description": "Mac bridge between iTerm2 and the Pajama iPhone app",

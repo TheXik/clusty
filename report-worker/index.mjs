@@ -1,7 +1,7 @@
 // Clusty problem reports: POST https://report.clusty.lukashellesch.com/v1/report with JSON.
 // Sent by a coding agent (Claude Code, Codex, ...) that is setting Clusty up for its user and hit a
 // problem, after the user said yes. Posts to Slack #clusty and e-mails the maintainer.
-// Abuse limits: 5 reports per IP per hour, 60 per day in total, 8 KB body, secrets scrubbed.
+// Abuse limits: 5 reports per IP per hour (IPv6 per /64), 200 per day in total, 8 KB body, secrets scrubbed.
 import { EmailMessage } from 'cloudflare:email';
 
 const FIELDS = { agent: 60, os: 80, clusty: 40, step: 120, error: 1500, log: 3000, tried: 800, contact: 120 };
@@ -39,13 +39,13 @@ export default {
     let body;
     try { body = JSON.parse((await req.text()).slice(0, 8192)); } catch { return json({ error: 'send JSON' }, 400); }
     const r = Object.fromEntries(Object.entries(FIELDS).map(([k, n]) => [k, clean(body?.[k], n)]));
-    if (!r.error && !r.step) return json({ error: 'need at least "step" and "error"' }, 400);
+    if (!r.error) return json({ error: 'need "error" (the exact error text), "step" is recommended' }, 400);
 
     const ip = req.headers.get('cf-connecting-ip') ?? 'unknown';
     const hour = new Date().toISOString().slice(0, 13);
-    const ipKey = `ip:${await hash(ip)}:${hour}`;
+    const ipKey = `ip:${await hash(ipBucket(ip))}:${hour}`;
     if ((await count(env, ipKey, 3700, 5)) > 5) return json({ error: 'rate limited, try again in an hour' }, 429);
-    if ((await count(env, `day:${hour.slice(0, 10)}`, 90000, 60)) > 60) return json({ error: 'daily limit reached' }, 429);
+    if ((await count(env, `day:${hour.slice(0, 10)}`, 90000, DAILY)) > DAILY) return json({ error: 'daily limit reached, please open an issue at https://github.com/TheXik/clusty/issues' }, 429);
 
     const id = crypto.randomUUID().slice(0, 8);
     const country = req.cf?.country ?? '?';
@@ -82,6 +82,18 @@ export default {
     return json({ ok: true, id, message: 'Thanks. The maintainer got your report.' });
   },
 };
+
+const DAILY = 200;
+
+// One IPv6 host usually owns a whole /64, so it counts as one sender. IPv4 stays per address.
+function ipBucket(ip) {
+  if (!ip.includes(':')) return ip;
+  const [head, tail = ''] = ip.toLowerCase().split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const full = [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
+  return `${full.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+}
 
 async function hash(s) {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`clusty-report:${s}`));

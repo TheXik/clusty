@@ -22,9 +22,10 @@ import { cliRequest } from "./takeover/link.ts";
 import { selfArgv, WORK_DIR } from "./runtime.ts";
 import { tailscaleSelf } from "./server/tailscale.ts";
 import { ensureCert } from "./server/tls.ts";
+import { wantsHelp } from "./help.ts";
 
 
-function usage(): never {
+function usage(code = 1): never {
   console.log(`First time? Keep \`clusty serve\` running, then run \`clusty pair\` and scan the QR with the Clusty app.
 
 usage:
@@ -66,7 +67,7 @@ usage:
 pajama is an alias of clusty, every command works with either name.
 Settings: ~/.pajama/config.json (remoteHosts, autoTrust, workerRoots, userName, speechLanguages,
 quietHoursTimeZone, monitorDir, relay), all optional. \`"relay": {"enabled": false}\` turns the relay off.`);
-  process.exit(1);
+  process.exit(code);
 }
 
 async function serve(): Promise<void> {
@@ -540,6 +541,7 @@ async function takeoverCmd(args: string[]): Promise<void> {
 }
 
 const [cmd, ...rest] = process.argv.slice(2);
+if (wantsHelp(cmd, rest)) usage(0);
 switch (cmd) {
   case "serve": await serve(); break;
   case "pair": await pair(rest.includes("--show-url"), rest.includes("--direct")); break;
