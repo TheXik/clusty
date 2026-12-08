@@ -29,10 +29,11 @@ import dev.clusty.app.pairing.PairKeys
 import dev.clusty.app.pairing.PairingLink
 import dev.clusty.app.protocol.AgentApproval
 import dev.clusty.app.protocol.ClientRequest
+import dev.clusty.app.protocol.FriendlyErrors
 import dev.clusty.app.protocol.MachineInfo
 import dev.clusty.app.protocol.ScreenFrame
 import dev.clusty.app.protocol.ServerEvent
-import dev.clusty.app.protocol.StartErrors
+import dev.clusty.app.protocol.TabGroup
 import dev.clusty.app.protocol.TermKey
 import dev.clusty.app.protocol.TermTab
 import dev.clusty.app.protocol.Tree
@@ -79,6 +80,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Approvals whose sheet the user swiped away. They stay under "Needs you" until answered. */
     val dismissedApprovals = mutableStateListOf<String>()
     var toast by mutableStateOf<String?>(null)
+    /** A tab or group change the computer refused: its sentence, shown in a dialog until dismissed. */
+    var alert by mutableStateOf<String?>(null)
 
     // Pairing
     var pendingLink by mutableStateOf<PairingLink?>(null)
@@ -100,6 +103,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** What the UI calls the connected machine. */
     val machineName: String
         get() = if (isDemo) MockBridge.DEMO_NAME else cleanName(machineInfo?.name) ?: current?.name ?: "Computer"
+
+    /** `hello.machine.features` of the connected computer. */
+    val features: Set<String> get() = machineInfo?.features?.toSet() ?: emptySet()
 
     /** For the FCM data message handler once Firebase is configured (README "Push"). */
     val pushDecryptor: PushDecryptor = RoomPushDecryptor { store.load().mapNotNull { it.pushRoom() } }
@@ -206,7 +212,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 approvals.add(ev.approval)
             }
             is ServerEvent.ApprovalCancelled -> approvals.removeAll { it.approvalId == ev.cancel.approvalId }
-            is ServerEvent.Err -> toast = ev.message
+            is ServerEvent.Err -> toast = FriendlyErrors.text(ev.message, ev.code)
             else -> {}
         }
     }
@@ -242,6 +248,57 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     fun closeTab(tabId: String) = launchRequest(null) { it.request(ClientRequest.TabClose(tabId)) }
 
+    // MARK: Tabs and groups (the iOS HomeView menus)
+
+    fun renameTab(tabId: String, title: String) {
+        val t = title.trim()
+        if (t.isNotEmpty()) perform(ClientRequest.TabRename(tabId, t))
+    }
+
+    /** `groupId` null = ungroup. */
+    fun moveTab(tabId: String, groupId: String?) = perform(ClientRequest.TabMove(tabId, groupId))
+
+    /** Raises the tab in its terminal on the computer. */
+    fun showOnComputer(tab: TermTab) = perform(ClientRequest.TabFocus(tab.id), done = "Shown on $machineName")
+
+    /** `tabIds` null or empty: an iTerm2 bridge opens a fresh tab for the group. */
+    fun createGroup(name: String, color: String, tabIds: List<String>? = null) {
+        val n = name.trim()
+        if (n.isNotEmpty()) perform(ClientRequest.GroupCreate(n, color, tabIds?.takeIf { it.isNotEmpty() }))
+    }
+
+    /** Sends only what changed: a rename, a recolor, or both in that order. */
+    fun editGroup(group: TabGroup, name: String, color: String) {
+        val n = name.trim()
+        val reqs = listOfNotNull(
+            ClientRequest.GroupRename(group.id, n).takeIf { n.isNotEmpty() && n != group.name },
+            ClientRequest.GroupColor(group.id, color).takeIf { !color.equals(group.safeColor, ignoreCase = true) },
+        )
+        if (reqs.isNotEmpty()) perform(*reqs.toTypedArray())
+    }
+
+    /** Its tabs stay open and become ungrouped. */
+    fun deleteGroup(groupId: String) = perform(ClientRequest.GroupDelete(groupId))
+
+    /** Nest in a top-level group, or `parentId` null = make top-level. */
+    fun nestGroup(groupId: String, parentId: String?) = perform(ClientRequest.GroupParent(groupId, parentId))
+
+    /**
+     * Sends the requests in order and stops at the first refusal. A refusal shows the bridge's own
+     * sentence in a dialog (FriendlyErrors), never a code. `done` is a short confirmation toast.
+     */
+    private fun perform(vararg reqs: ClientRequest, done: String? = null) {
+        val s = service ?: run { alert = "Not connected to your computer."; return }
+        viewModelScope.launch {
+            try {
+                for (r in reqs) s.request(r)
+                done?.let { toast = it }
+            } catch (e: BridgeException) {
+                alert = FriendlyErrors.text(e.message, e.code)
+            }
+        }
+    }
+
     private fun launchRequest(progress: String?, block: suspend (BridgeService) -> Unit) {
         val s = service ?: return
         viewModelScope.launch {
@@ -249,7 +306,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             try {
                 block(s)
             } catch (e: BridgeException) {
-                toast = StartErrors.text(e.code) ?: e.message
+                toast = FriendlyErrors.text(e.message, e.code)
             }
         }
     }

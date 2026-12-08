@@ -1,16 +1,16 @@
-// `clusty run [--detached] [--id <hex>] [--cwd <dir>] [--cols N --rows N] [--] <agent> [args...]`
+// `clusty run [--detached] [--id <hex>] [--cwd <dir>] [--cols N --rows N] [--group <name>] [--] <agent> [args...]`
 // and `clusty attach <id>`. Kept free of the bridge's heavy imports: the shell shims run this on
 // every `claude`, so it must start fast and must never stand between the user and the agent. If the
 // PTY layer cannot start (node-pty missing, no prebuilt for this platform), the agent runs directly
 // with the terminal's own stdio, exactly as without Clusty.
-import { spawn as cpSpawn, spawnSync } from "node:child_process";
+import { execFile, spawn as cpSpawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { pajamaHome } from "../config.ts";
 import { Holder, type LocalTerminal, ptySpawner, type Spawner } from "./holder.ts";
-import { cleanSize, encode, endpointFor, FrameDecoder, isHolderId, parseJson, PROTOCOL_VERSION, T } from "./protocol.ts";
+import { cleanSize, encode, endpointFor, FrameDecoder, isHolderId, parseJson, PROTOCOL_VERSION, T, TTY_RE } from "./protocol.ts";
 
 export interface RunArgs {
   detached: boolean;
@@ -18,6 +18,8 @@ export interface RunArgs {
   cwd: string;
   cols?: number;
   rows?: number;
+  /** The tab group to join (created if missing). Else CLUSTY_GROUP. */
+  group?: string;
   argv: string[];
 }
 
@@ -32,6 +34,7 @@ export function parseRunArgs(args: string[], cwd = process.cwd()): RunArgs {
     else if (a === "--cwd") { const v = args[++i]; if (!v || !path.isAbsolute(v)) throw new Error("--cwd needs an absolute folder"); out.cwd = v; }
     else if (a === "--cols") out.cols = Number(args[++i]);
     else if (a === "--rows") out.rows = Number(args[++i]);
+    else if (a === "--group") { const v = args[++i]; if (!v || !groupName(v)) throw new Error("--group needs a name"); out.group = groupName(v); }
     else break;
   }
   out.argv = args.slice(i);
@@ -43,6 +46,27 @@ export function parseRunArgs(args: string[], cwd = process.cwd()): RunArgs {
     out.rows = s.rows;
   }
   return out;
+}
+
+/** A group name as the bridge stores it: control characters out, at most 100 characters, "" for none. */
+export function groupName(v: unknown): string {
+  return typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f-\u009f]/g, " ").trim().slice(0, 100) : "";
+}
+
+/**
+ * The tty of the terminal `clusty run` was typed in (this process's controlling tty), for "show on
+ * computer". Asynchronous and best effort: Linux reads /proc, macOS asks ps. "" when unknown.
+ */
+export function outerTtyPath(): Promise<string> {
+  if (process.platform === "linux") {
+    try { const t = fs.readlinkSync("/proc/self/fd/0"); if (TTY_RE.test(t)) return Promise.resolve(t); } catch { /* not a tty */ }
+  }
+  return new Promise((resolve) => {
+    execFile("/bin/ps", ["-o", "tty=", "-p", String(process.pid)], { timeout: 2000 }, (_e, out) => {
+      const t = String(out ?? "").trim();
+      resolve(/^(ttys\d+|pts\/\d+)$/.test(t) ? `/dev/${t}` : "");
+    });
+  });
 }
 
 /**
@@ -114,7 +138,9 @@ export async function runCommand(args: string[], deps: { spawner?: Spawner; home
     output: process.stdout,
     size: () => (process.stdout.isTTY ? cleanSize({ cols: process.stdout.columns, rows: process.stdout.rows }) : null),
   };
-  const holder = new Holder({ id: a.id, argv: tw.argv, cwd: a.cwd, env: tw.env, spawn: spawner, home, detached: a.detached, local, cols: a.cols, rows: a.rows });
+  const group = a.group ?? (a.detached ? undefined : groupName(process.env.CLUSTY_GROUP) || undefined);
+  const outerTty = a.detached || !process.stdin.isTTY ? "" : outerTtyPath();
+  const holder = new Holder({ id: a.id, argv: tw.argv, cwd: a.cwd, env: tw.env, spawn: spawner, home, detached: a.detached, local, cols: a.cols, rows: a.rows, group, outerTty });
   try {
     await holder.start();
   } catch (e) {

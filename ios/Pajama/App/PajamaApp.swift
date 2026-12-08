@@ -90,9 +90,9 @@ struct RootView: View {
         .sheet(item: Binding(get: { model.gate.isUnlocked ? model.currentApproval : nil }, set: { _ in })) { a in
             ApprovalSheet(approval: a.approval, slot: a.slot)
         }
-        .alert("Something went sideways", isPresented: Binding(
+        .alert(model.errorTitle ?? AppAlert.defaultTitle, isPresented: Binding(
             get: { model.errorMessage != nil },
-            set: { if !$0 { model.errorMessage = nil } }
+            set: { if !$0 { model.errorMessage = nil; model.errorTitle = nil } }
         )) {
             Button("OK", role: .cancel) {}
         } message: {

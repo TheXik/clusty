@@ -6,6 +6,7 @@ import dev.clusty.app.net.BridgeService
 import dev.clusty.app.net.ConnectionState
 import dev.clusty.app.protocol.AgentAction
 import dev.clusty.app.protocol.AgentApproval
+import dev.clusty.app.protocol.BridgeFeature
 import dev.clusty.app.protocol.ClaudeInfo
 import dev.clusty.app.protocol.ClientRequest
 import dev.clusty.app.protocol.CursorPos
@@ -56,7 +57,7 @@ class MockBridge(private val scope: CoroutineScope) : BridgeService {
             _state.value = ConnectionState.Authenticating
             delay(250)
             _state.value = ConnectionState.Online
-            _events.emit(ServerEvent.HelloEvent(Hello("", "mock", MachineInfo(id = "5a1e3b7c5a1e3b7c", name = "Mac", os = "darwin", backend = "iterm2", features = listOf("groups.nest")))))
+            _events.emit(ServerEvent.HelloEvent(Hello("", "mock", MachineInfo(id = "5a1e3b7c5a1e3b7c", name = "Mac", os = "darwin", backend = "iterm2", features = listOf(BridgeFeature.GROUPS_NEST, BridgeFeature.GROUPS_ANY)))))
             _events.emit(ServerEvent.TreeEvent(tree))
             delay(2500)
             _events.emit(ServerEvent.Approval(sampleApproval()))
@@ -98,22 +99,70 @@ class MockBridge(private val scope: CoroutineScope) : BridgeService {
         })
         when (req) {
             is ClientRequest.TabCreate -> {
-                nextId++
-                val id = "t-new$nextId"
                 val dir = req.cwd ?: "/Users/alex"
                 val job = if (req.claude) "claude" else req.command ?: "zsh"
                 val claude = job.startsWith("claude")
-                val s = TermSession(
-                    id = "s-$id", title = job.substringBefore(' '), cwd = dir, job = job,
-                    claude = if (claude) ClaudeInfo("idle") else null, kind = kind(job),
-                    provider = if (claude) "claude" else null, model = if (claude) "claude-opus-5-5" else null,
-                )
-                tree = tree.copy(
-                    tabs = tree.tabs + TermTab(id, s.title, req.groupId, "w1", tree.tabs.size, listOf(s)),
-                    groups = tree.groups.map { if (it.id == req.groupId) it.copy(tabIds = it.tabIds + id) else it },
-                )
+                val id = addTab(req.groupId, dir, job)
                 publish()
                 return obj("tabId" to id, "sessionId" to "s-$id", "trusted" to if (claude) true else null, "cwd" to if (claude) dir else null)
+            }
+            is ClientRequest.TabMove -> {
+                val tab = findTab(req.tabId)
+                req.groupId?.let { gid ->
+                    val g = findGroup(gid)
+                    if (tab.source != g.source) {
+                        throw BridgeException("That tab is in ${label(tab.source)} and this group is in ${label(g.source)}, so it can't move there.", "E_SOURCE_MISMATCH", true)
+                    }
+                }
+                place(tab.id, req.groupId)
+                publish()
+            }
+            is ClientRequest.TabFocus -> {
+                val tab = findTab(req.tabId)
+                if (tab.canFocus == false) throw BridgeException("${label(tab.source)} can't bring a tab to the front from the phone.", "E_UNSUPPORTED", true)
+            }
+            is ClientRequest.GroupCreate -> {
+                val tabs = req.tabIds.orEmpty().map { findTab(it) }
+                val source = tabs.firstOrNull()?.source ?: "iterm2"
+                if (tabs.any { it.source != source }) throw BridgeException("Those tabs are in different terminals, so they can't share a group.", "E_SOURCE_MISMATCH", true)
+                nextId++
+                val id = "g-new$nextId"
+                tree = tree.copy(groups = tree.groups + TabGroup(id, req.name, req.color, false, emptyList(), windowOf(source), source = source, canNest = true))
+                // iTerm2 can't hold an empty group, so the computer opens a fresh tab in it (like the real bridge).
+                if (tabs.isEmpty()) addTab(id, "/Users/alex", "zsh") else tabs.forEach { place(it.id, id) }
+                publish()
+                return obj("groupId" to id)
+            }
+            is ClientRequest.GroupRename -> {
+                findGroup(req.groupId)
+                tree = tree.copy(groups = tree.groups.map { if (it.id == req.groupId) it.copy(name = req.name) else it })
+                publish()
+            }
+            is ClientRequest.GroupColor -> {
+                findGroup(req.groupId)
+                tree = tree.copy(groups = tree.groups.map { if (it.id == req.groupId) it.copy(color = req.color) else it })
+                publish()
+            }
+            is ClientRequest.GroupDelete -> {
+                findGroup(req.groupId)
+                // Its tabs stay open and become ungrouped. Its sub-groups move up a level.
+                tree = tree.copy(
+                    tabs = tree.tabs.map { if (it.groupId == req.groupId) it.copy(groupId = null) else it },
+                    groups = tree.groups.filter { it.id != req.groupId }.map { if (it.parentId == req.groupId) it.copy(parentId = null) else it },
+                )
+                publish()
+            }
+            is ClientRequest.GroupParent -> {
+                val g = findGroup(req.groupId)
+                req.parentId?.let { pid ->
+                    val p = findGroup(pid)
+                    if (p.id == g.id || p.parentId != null || tree.groups.any { it.parentId == g.id }) {
+                        throw BridgeException("Groups nest one level deep.", "E_UNSUPPORTED", true)
+                    }
+                    if (p.source != g.source) throw BridgeException("Those groups are in different terminals, so one can't hold the other.", "E_SOURCE_MISMATCH", true)
+                }
+                tree = tree.copy(groups = tree.groups.map { if (it.id == g.id) it.copy(parentId = req.parentId) else it })
+                publish()
             }
             is ClientRequest.ClaudeStart -> {
                 val tab = tree.tabs.firstOrNull { t -> t.sessions.any { it.id == req.sessionId } } ?: throw BridgeException("unknown session")
@@ -145,6 +194,40 @@ class MockBridge(private val scope: CoroutineScope) : BridgeService {
 
     private fun publish() {
         _events.tryEmit(ServerEvent.TreeEvent(tree))
+    }
+
+    private fun findTab(id: String): TermTab =
+        tree.tabs.firstOrNull { it.id == id } ?: throw BridgeException("That tab is no longer open.", "E_NOT_FOUND", true)
+
+    private fun findGroup(id: String): TabGroup =
+        tree.groups.firstOrNull { it.id == id } ?: throw BridgeException("That group is no longer there.", "E_NOT_FOUND", true)
+
+    /** Puts a tab in a group (or none), keeping `groupId` and every group's `tabIds` in step. */
+    private fun place(tabId: String, groupId: String?) {
+        tree = tree.copy(
+            tabs = tree.tabs.map { if (it.id == tabId) it.copy(groupId = groupId) else it },
+            groups = tree.groups.map { g ->
+                val without = g.tabIds - tabId
+                g.copy(tabIds = if (g.id == groupId) without + tabId else without)
+            },
+        )
+    }
+
+    /** A new tab in the group's terminal (iTerm2 when ungrouped). Returns its id. */
+    private fun addTab(groupId: String?, dir: String, job: String): String {
+        nextId++
+        val id = "t-new$nextId"
+        val claude = job.startsWith("claude")
+        val source = tree.groups.firstOrNull { it.id == groupId }?.source ?: "iterm2"
+        val s = TermSession(
+            id = "s-$id", title = job.substringBefore(' '), cwd = dir, job = job,
+            claude = if (claude) ClaudeInfo("idle") else null, kind = kind(job),
+            provider = if (claude) "claude" else null, model = if (claude) "claude-opus-5-5" else null,
+        )
+        val tab = TermTab(id, s.title, null, windowOf(source), tree.tabs.size, listOf(s), source = source, canFocus = source != "pty")
+        tree = tree.copy(tabs = tree.tabs + tab)
+        place(id, groupId)
+        return id
     }
 
     private fun screen(sid: String): MockScreen = screens.getOrPut(sid) {
@@ -187,8 +270,18 @@ class MockBridge(private val scope: CoroutineScope) : BridgeService {
                 first.kind == "claude" -> first.copy(provider = "claude", model = if (id.length % 2 == 0) "claude-opus-5-5" else "claude-sonnet-5-5")
                 else -> first
             }
-            return TermTab(id, title, group, "w1", index, sessions)
+            return TermTab(id, title, group, "w1", index, sessions, source = "iterm2")
         }
+
+        /** What the error sentences call a terminal source. The demo's pty tabs live in Ghostty. */
+        private fun label(source: String?): String = when (source) {
+            "pty" -> "Ghostty"
+            "tmux" -> "tmux"
+            else -> "iTerm2"
+        }
+
+        /** pty groups and tabs all sit in the one "pty" window (shared contract). */
+        private fun windowOf(source: String): String = if (source == "pty") "pty" else "w1"
 
         val initialTree: Tree by lazy {
             val tabs = listOf(
@@ -205,15 +298,21 @@ class MockBridge(private val scope: CoroutineScope) : BridgeService {
                 tab("t-agy", "landing copy", "g-docs", 10, "code/acme/site", "agy", null),
                 tab("t-home", "~", null, 11, "", "zsh", null),
                 tab("t-billing", "billing", "g-billing", 12, "code/acme/billing", "zsh", null),
+                // A session started in Ghostty through `clusty run`: a pty holder the bridge can't raise.
+                tab("t-ghostty", "deploy script", "g-scratch", 13, "code/acme/scripts", "zsh", null)
+                    .copy(windowId = "pty", source = "pty", canFocus = false, terminal = "Ghostty"),
             )
             fun ids(g: String) = tabs.filter { it.groupId == g }.map { it.id }
+            fun iterm(id: String, name: String, color: String, parentId: String? = null) =
+                TabGroup(id, name, color, false, ids(id), "w1", parentId, source = "iterm2", canNest = true)
             Tree(
                 groups = listOf(
-                    TabGroup("g-docs", "DOCS", "#FF375F", false, ids("g-docs")),
-                    TabGroup("g-personal", "PERSONAL", "#0A84FF", false, ids("g-personal")),
-                    TabGroup("g-server", "SERVER", "#32D74B", false, ids("g-server")),
-                    TabGroup("g-billing", "Billing", "#0A84FF", false, ids("g-billing"), parentId = "g-server"),
-                    TabGroup("g-product", "PRODUCT", "#FF9F0A", false, ids("g-product")),
+                    iterm("g-docs", "DOCS", "#FF375F"),
+                    iterm("g-personal", "PERSONAL", "#0A84FF"),
+                    iterm("g-server", "SERVER", "#32D74B"),
+                    iterm("g-billing", "Billing", "#0A84FF", parentId = "g-server"),
+                    iterm("g-product", "PRODUCT", "#FF9F0A"),
+                    TabGroup("g-scratch", "SCRATCH", "#BF5AF2", false, ids("g-scratch"), "pty", source = "pty", canNest = true),
                 ),
                 tabs = tabs,
             )

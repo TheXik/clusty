@@ -396,7 +396,10 @@ struct TerminalScreen: View {
             onResume: { startLast(resume: true) },
             onNewHere: { Task { await model.newClaudeBeside(tabId, session: s, on: slot) } },
             onClose: { closeTab() },
-            onShowOnMac: { Task { await model.perform(.tabFocus(tabId: tabId), on: slot) } },
+            // Hidden for a tab the bridge can't raise there (canFocus false, e.g. a PTY holder).
+            onShowOnMac: tab?.focusable == false ? nil : { Task { await model.perform(.tabFocus(tabId: tabId), on: slot) } },
+            machineName: model.machineName(on: slot),
+            machineSymbol: model.machineSymbol(on: slot),
             startName: AgentProvider.label(model.lastProvider(on: slot) ?? AgentProvider.claude),
             runningAgent: s?.agentProvider.flatMap { $0 == AgentProvider.claude ? nil : AgentProvider.label($0) }
         )
@@ -550,9 +553,11 @@ struct TerminalScreen: View {
         Button { container.fitToWidth() } label: {
             Label(landscape ? "Fit to screen" : "Fit to width", systemImage: landscape ? "arrow.up.left.and.arrow.down.right" : "arrow.left.and.right")
         }
-        Button {
-            Task { await model.perform(.tabFocus(tabId: tabId), on: slot) }
-        } label: { Label("Show on Mac", systemImage: "macbook") }
+        if tab?.focusable != false {
+            Button {
+                Task { await model.perform(.tabFocus(tabId: tabId), on: slot) }
+            } label: { Label("Show on \(model.machineName(on: slot))", systemImage: model.machineSymbol(on: slot)) }
+        }
     }
 
     @ToolbarContentBuilder

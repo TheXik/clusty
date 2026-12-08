@@ -255,8 +255,6 @@ struct IslandView: View {
     @ObservedObject var state: IslandState
     @ObservedObject var focus: FocusWatcher
     @State private var pulsing = false
-    /// The account tag stands in the right ear for a moment after the focused account changes.
-    @State private var showTag = false
 
     private var m: IslandMetrics { state.metrics }
     private var size: CGSize { state.expanded ? m.expanded : m.collapsed }
@@ -274,7 +272,6 @@ struct IslandView: View {
         .padding(.top, m.topPad)
         .frame(width: IslandMetrics.windowSize.width, height: IslandMetrics.windowSize.height, alignment: .top)
         .onChange(of: bridge.pulse) { _, _ in pulse() }
-        .onChange(of: focus.changed) { _, _ in flashTag() }
         // An invisible copy of the open content, laid out at its final width, gives the height the shape needs.
         .background(alignment: .top) {
             IslandPanelContent(bridge: bridge, state: state, focus: focus, measuring: true)
@@ -353,24 +350,9 @@ struct IslandView: View {
         CloudFace(mood: bridge.mood, size: m.notch == nil ? 30 : 34, zoom: 1.45)
     }
 
-    /// The status dot, or the focused account's tag for a moment after the focus changes.
-    @ViewBuilder private var rightEar: some View {
-        if let a = focus.account, showTag {
-            AccountTag(account: a, maxWidth: m.notch == nil ? 80 : IslandMetrics.ear - 4)
-                .transition(.opacity.combined(with: .scale(scale: 0.85)))
-        } else {
-            StatusDot(indicator: bridge.indicator)
-                .transition(.opacity)
-        }
-    }
-
-    private func flashTag() {
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { showTag = true }
-        let token = focus.changed
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-            guard focus.changed == token else { return }
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { showTag = false }
-        }
+    /// The status dot. Switching tabs never flashes anything here: the account shows only in the open island.
+    private var rightEar: some View {
+        StatusDot(indicator: bridge.indicator)
     }
 
     private var pulseColor: Color {

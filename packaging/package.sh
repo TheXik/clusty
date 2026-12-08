@@ -85,7 +85,8 @@ EOF
   debstage="$DIST/.build/deb/$target"
   rm -rf "$debstage"
   mkdir -p "$debstage"
-  cp "$stage/clusty" "$stage/README.txt" "$stage/clusty-tmux.service" "$debstage/"
+  cp "$stage/clusty" "$stage/README.txt" "$debstage/"
+  sed "s|^ExecStart=.*|ExecStart=/usr/bin/clusty tmux-server|" "$ROOT/packaging/linux/clusty-tmux.service" > "$debstage/clusty-tmux.service"
   sed "s|@BIN@|/usr/bin/clusty|" "$ROOT/packaging/linux/clusty.service.in" > "$debstage/clusty.service"
   cat > "$debstage/postinst" <<'EOF'
 #!/bin/sh

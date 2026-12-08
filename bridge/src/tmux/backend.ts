@@ -1,12 +1,17 @@
-// tmux backend (Linux, ROUND2 item 6): group = tmux session, tab = window, session = pane.
-// Every call is execFile("tmux", ["-L", socket, ...argv]), never a shell. The bridge only talks to
-// its own socket (default "pajama"), so a user's interactive tmux server is never touched.
+// tmux backend (Linux default, "tmux mode" on macOS): group = tmux session, tab = window,
+// session = pane. Every call is execFile(tmux, ["-u", "-L", socket, ...argv]), never a shell. The
+// bridge only talks to its own socket (default "pajama"), so a user's interactive tmux server is
+// never touched.
 import { execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import os from "node:os";
 import type { CreateTabOpts, SessionVar, TerminalBackend } from "../backend.ts";
 import { cleanLabel, isSafeId, type ScreenFrame, type Tree, type TreeGroup, type TreeSession, type TreeTab } from "../terminal/types.ts";
 import { log } from "../log.ts";
+import { defaultTmuxBin, paths, writeSecretFile } from "../config.ts";
+import { repoFile } from "../runtime.ts";
 
 const ESC = "\x1b";
 const SGR = /\x1b\[[0-9;:]*m/g;
@@ -67,23 +72,59 @@ export interface TmuxOptions {
   /**
    * -f config for a server this backend starts. Default /dev/null: the bridge's server must not run
    * the user's ~/.tmux.conf (it can run shell code, add hooks and change window behavior).
+   * "" = the shipped pajama.conf, written to <PAJAMA_HOME>/tmux/ only when a call can start a server.
    */
   config?: string;
+  /** The tmux binary. Default: config.ts defaultTmuxBin() (Homebrew, /usr/local, /usr/bin, then PATH). */
   bin?: string;
   relistMs?: number;
   screenPollMs?: number;
-  /** Start a detached `main` session when no server runs (tests, dev). The deployed unit runs its own. */
+  /**
+   * Start the server (with a detached `main` session) when none runs: macOS, tests, dev. tmux
+   * daemonizes into its own session, so launchd does not kill it with the bridge. Linux leaves the
+   * server to clusty-tmux.service.
+   */
   autostart?: boolean;
   /** Claude permission-dialog detector (the agent's screenShowsDialog). */
   showsDialog?: (screen: string) => boolean;
 }
 
+/**
+ * The environment of every tmux call. Only a server start uses it (pane shells inherit it): under
+ * launchd or systemd there is no locale, and shells and agents in the panes would mangle UTF-8.
+ */
+const TMUX_ENV: NodeJS.ProcessEnv = process.env.LC_ALL || process.env.LC_CTYPE || process.env.LANG
+  ? process.env
+  : { ...process.env, LANG: process.platform === "darwin" ? "en_US.UTF-8" : "C.UTF-8" };
+
+/** The shipped server config, repo-relative (embedded in the compiled binary). */
+export const SHIPPED_CONF = "bridge/src/tmux/pajama.conf";
+
 export class TmuxBackend extends EventEmitter implements TerminalBackend {
+  /**
+   * The shipped pajama.conf as a real file tmux can read (<PAJAMA_HOME>/tmux/pajama.conf),
+   * rewritten when it differs. Falls back to /dev/null when it cannot be written.
+   */
+  static shippedConfig(): string {
+    try {
+      const text = fs.readFileSync(repoFile(SHIPPED_CONF), "utf8");
+      const file = paths.tmuxConf;
+      let cur: string | null = null;
+      try { cur = fs.readFileSync(file, "utf8"); } catch { /* first run */ }
+      if (cur !== text) writeSecretFile(file, text);
+      return file;
+    } catch (e) {
+      log.warn("tmux config not written, using none", { err: String((e as Error).message) });
+      return "/dev/null";
+    }
+  }
+
   tree: Tree = { groups: [], tabs: [] };
   connected = false;
   permissionProblem: string | null = null;
   private socket: string;
-  private config: string;
+  /** null: the shipped config, not written yet. */
+  private config: string | null;
   private bin: string;
   private relistMs: number;
   private screenPollMs: number;
@@ -99,9 +140,8 @@ export class TmuxBackend extends EventEmitter implements TerminalBackend {
     super();
     this.socket = o.socket ?? "pajama";
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(this.socket)) throw new Error("bad tmux socket name");
-    // Linux: the system tmux, never a same-named binary earlier on PATH (~/.local/bin).
-    this.bin = o.bin ?? (process.platform === "linux" ? "/usr/bin/tmux" : "tmux");
-    this.config = o.config ?? "/dev/null";
+    this.bin = o.bin ?? defaultTmuxBin();
+    this.config = o.config === undefined ? "/dev/null" : o.config || null;
     this.relistMs = o.relistMs ?? 2000;
     this.screenPollMs = o.screenPollMs ?? 250;
     this.autostart = o.autostart ?? false;
@@ -112,11 +152,23 @@ export class TmuxBackend extends EventEmitter implements TerminalBackend {
   run(args: string[], timeoutMs = 5000): Promise<string> {
     return new Promise((resolve, reject) => {
       // -f only takes effect when this call starts the server, so it is safe on every call.
-      execFile(this.bin, ["-L", this.socket, "-f", this.config, ...args], { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, encoding: "utf8" }, (err, stdout, stderr) => {
+      // -u: without a UTF-8 locale (systemd, launchd, Docker) tmux 3.3 turns tabs, control characters
+      // and every non-ASCII byte of -F, display -p and capture-pane output into "_".
+      execFile(this.bin, ["-u", "-L", this.socket, "-f", this.configFor(args), ...args], { env: TMUX_ENV, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, encoding: "utf8" }, (err, stdout, stderr) => {
         if (err) reject(new Error(String(stderr || err.message).split("\n")[0].slice(0, 200)));
         else resolve(stdout);
       });
     });
+  }
+
+  /**
+   * Only new-session starts a server, so only it needs the shipped config on disk. Every other call
+   * gets /dev/null, which a running server ignores like any -f.
+   */
+  private configFor(args: string[]): string {
+    if (this.config !== null) return this.config;
+    if (args[0] !== "new-session") return "/dev/null";
+    return (this.config = TmuxBackend.shippedConfig());
   }
 
   async start(): Promise<void> {
@@ -127,7 +179,8 @@ export class TmuxBackend extends EventEmitter implements TerminalBackend {
         this.permissionProblem = `tmux server "${this.socket}" is not running`;
         log.warn("tmux not reachable", { socket: this.socket, err: String((e as Error).message) });
       } else {
-        await this.run(["new-session", "-d", "-s", MAIN_SESSION, "-x", "120", "-y", "40"]);
+        await this.run(["new-session", "-d", "-s", MAIN_SESSION, "-c", os.homedir(), "-x", "120", "-y", "40"]);
+        log.info("tmux server started", { socket: this.socket, config: this.config });
       }
     }
     await this.relist().catch(() => {});
@@ -354,11 +407,10 @@ export class TmuxBackend extends EventEmitter implements TerminalBackend {
 
   private async ensureMain(): Promise<string> {
     await this.requireServer();
-    try {
-      return (await this.run(["display", "-p", "-t", `=${MAIN_SESSION}:`, "#{session_id}"])).trim();
-    } catch {
-      return (await this.run(["new-session", "-d", "-P", "-F", "#{session_id}", "-s", MAIN_SESSION, "-x", "120", "-y", "40"])).trim();
-    }
+    // A server with no sessions at all (exit-empty off) prints nothing and exits 0 here.
+    const found = (await this.run(["display", "-p", "-t", `=${MAIN_SESSION}:`, "#{session_id}"]).catch(() => "")).trim();
+    if (/^\$\d+$/.test(found)) return found;
+    return (await this.run(["new-session", "-d", "-P", "-F", "#{session_id}", "-s", MAIN_SESSION, "-c", os.homedir(), "-x", "120", "-y", "40"])).trim();
   }
 
   async createTab(o: CreateTabOpts): Promise<{ tabId: string; sessionId: string; windowId: string }> {

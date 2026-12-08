@@ -18,17 +18,25 @@ export function certFingerprint(certPem: string): string {
   return new crypto.X509Certificate(certPem).fingerprint256.replace(/:/g, "").toLowerCase();
 }
 
-export function ensureCert(host: string, ip: string): TlsMaterial {
+export const NO_OPENSSL = "The openssl command is missing. Direct mode (Tailscale) needs it once to make the bridge's certificate. Install openssl with your package manager, then start the bridge again.";
+
+export function ensureCert(host: string, ip: string, bin = openssl()): TlsMaterial {
   ensureDir(paths.home);
   if (!fs.existsSync(paths.cert) || !fs.existsSync(paths.certKey)) {
     const san = [`DNS:${host.replace(/\.$/, "")}`, `IP:${ip}`].join(",");
     const tmpKey = `${paths.certKey}.tmp`;
     const tmpCert = `${paths.cert}.tmp`;
-    execFileSync(openssl(), [
-      "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
-      "-days", "3650", "-subj", "/CN=pajama-bridge", "-addext", `subjectAltName=${san}`,
-      "-keyout", tmpKey, "-out", tmpCert,
-    ], { stdio: "ignore" });
+    try {
+      execFileSync(bin, [
+        "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
+        "-days", "3650", "-subj", "/CN=pajama-bridge", "-addext", `subjectAltName=${san}`,
+        "-keyout", tmpKey, "-out", tmpCert,
+      ], { stdio: "ignore" });
+    } catch (e) {
+      // Minimal Linux installs (Fedora containers, some servers) have no openssl binary.
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new Error(NO_OPENSSL);
+      throw e;
+    }
     fs.chmodSync(tmpKey, 0o600);
     fs.chmodSync(tmpCert, 0o600);
     fs.renameSync(tmpKey, paths.certKey);

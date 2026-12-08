@@ -120,11 +120,11 @@ test("composite: every call routes to its source with the prefix stripped", asyn
   // Groups: only where they exist, and never across sources.
   await c.moveTab("t1", "g1", 0);
   assert.deepEqual(a.calls.at(-1), ["moveTab", "t1", "g1", 0]);
-  await assert.rejects(c.moveTab("pty-t1", "g1"), /E_SOURCE_MISMATCH/);
-  await assert.rejects(c.moveTab("pty-t1", null), /E_UNSUPPORTED/);
+  await assert.rejects(c.moveTab("pty-t1", "g1"), { code: "E_SOURCE_MISMATCH", message: "That tab is in another terminal and this group is in iTerm2, so it can't move there." });
+  await assert.rejects(c.moveTab("pty-t1", null), { code: "E_UNSUPPORTED" });
   assert.deepEqual(await c.createGroup("N", "#ffffff", ["t1"]), { groupId: "g2", tabIds: ["t1"] });
-  await assert.rejects(c.createGroup("N", "#ffffff", ["pty-t1"]), /E_UNSUPPORTED/);
-  await assert.rejects(c.createGroup("N", "#ffffff", ["t1", "pty-t1"]), /E_SOURCE_MISMATCH/);
+  await assert.rejects(c.createGroup("N", "#ffffff", ["pty-t1"]), { code: "E_UNSUPPORTED" });
+  await assert.rejects(c.createGroup("N", "#ffffff", ["t1", "pty-t1"]), { code: "E_SOURCE_MISMATCH" });
   await c.renameGroup("g1", "R");
   await c.colorGroup("g1", "#000000");
   await c.setGroupParent("g1", null);
@@ -518,4 +518,33 @@ test("installers: Gemini CLI hooks in settings.json keep every other setting, th
   assert.equal(uninstallOpenCodePlugin(foreign).changed, false);
   assert.equal(uninstallOpenCodePlugin(plug).changed, true);
   assert.equal(fs.existsSync(plug), false);
+});
+
+test("composite: an iTerm2 window id that starts with pty- still routes to iTerm2", async () => {
+  const a = fakeSource("iterm2", { groups: true });
+  // iTerm2's own window ids look like "pty-<uuid>", the PTY source's prefix.
+  a.tree.tabs[0].windowId = "pty-4F2A";
+  a.tree.groups[0].windowId = "pty-4F2A";
+  const b = fakeSource("pty");
+  const c = new CompositeBackend([{ name: "iterm2", prefix: "", source: a as never }, { name: "pty", prefix: "pty-", source: b as never }]);
+  await c.start();
+  await c.createTab({ windowId: "pty-4F2A" });
+  assert.deepEqual(a.calls.find((x) => x[0] === "createTab"), ["createTab", { windowId: "pty-4F2A" }]);
+  assert.equal(b.calls.some((x) => x[0] === "createTab"), false);
+  await c.createTab({ windowId: "pty-w1" });
+  assert.deepEqual(b.calls.find((x) => x[0] === "createTab"), ["createTab", { windowId: "w1" }]);
+});
+
+test("composite: tabs carry the terminal app's name for the phone", async () => {
+  const a = fakeSource("iterm2", { groups: true });
+  const b = Object.assign(fakeSource("pty"), { terminalLabel: (id: string): string | null => (id === "t1" ? "Ghostty" : null) });
+  const c = new CompositeBackend([{ name: "iterm2", prefix: "", source: a as never }, { name: "pty", prefix: "pty-", source: b as never }]);
+  await c.start();
+  assert.deepEqual(c.tree.tabs.map((t) => t.terminal), ["iTerm2", "Ghostty"]);
+  b.terminalLabel = () => "a background session";
+  b.emit("tree");
+  assert.equal(c.tree.tabs[1].terminal, "Background");
+  b.terminalLabel = () => null;
+  b.emit("tree");
+  assert.equal("terminal" in c.tree.tabs[1], false);
 });

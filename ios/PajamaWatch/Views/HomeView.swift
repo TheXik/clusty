@@ -175,7 +175,7 @@ private struct AssistantRow: View {
             .frame(width: 40, height: 40)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Assistant").font(.headline).foregroundStyle(WatchTheme.text)
-                Text(state == .idle ? "Talk to \(machineName ?? "your Mac")" : YapCopy.title(state))
+                Text(state == .idle ? "Talk to \(machineName ?? "your computer")" : YapCopy.title(state))
                     .lineLimit(1)
                     .font(.caption2)
                     .foregroundStyle(WatchTheme.dim)
@@ -218,7 +218,7 @@ private struct NewClaudeRow: View {
 
     private var subtitle: String {
         guard let recents else { return live ? "Update Clusty on your iPhone" : "Waiting for your iPhone" }
-        if !online { return "Mac offline" }
+        if !online { return "Computer offline" }
         return recents.first.map { "Last: \($0.name)" } ?? "No recent folders yet"
     }
 }
@@ -250,7 +250,7 @@ private struct SummaryLine: View {
     private var offlineText: String {
         let age = snapshot.updatedAt == .distantPast ? "" : ", seen \(watchAge(snapshot.updatedAt))"
         if !phoneReachable { return "iPhone not reachable\(age)" }
-        return "Mac offline\(age)"
+        return "\(snapshot.machine?.name ?? "Computer") offline\(age)"
     }
 }
 
@@ -314,6 +314,14 @@ private struct EmptyTabs: View {
                 .font(.footnote)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(WatchTheme.dim)
+            if hasEverSynced && hasMachine {
+                // The iPhone's empty state says the same: other terminals need the PTY holders setup installs.
+                Text("Using Ghostty or Terminal? Run `clusty setup` on the computer.")
+                    .font(.caption2)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(WatchTheme.dim)
+                    .accessibilityIdentifier("watch-empty-setup-hint")
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)

@@ -1,5 +1,8 @@
 # The bridge's tmux server (socket "pajama") in its own unit: restarting the bridge never kills
 # these sessions. The bridge never starts a tmux server itself. Needs tmux (apt install tmux).
+# `clusty tmux-server` starts it with Clusty's own tmux config (~/.pajama/tmux/pajama.conf, or
+# "tmuxConf" in ~/.pajama/config.json), never your ~/.tmux.conf, and the socket from that config.
+# site/install.sh and the .deb pin the clusty path in ExecStart. Copied by hand, PATH finds it.
 # Attach from a terminal with: tmux -L pajama attach
 [Unit]
 Description=Clusty tmux server (socket pajama)
@@ -7,7 +10,8 @@ ConditionPathExists=/usr/bin/tmux
 
 [Service]
 Type=forking
-ExecStart=/usr/bin/tmux -L pajama new-session -d -s main
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/bin/sh -c 'exec clusty tmux-server'
 # always: `tmux kill-server` exits 0.
 Restart=always
 RestartSec=5

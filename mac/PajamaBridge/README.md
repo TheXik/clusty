@@ -50,7 +50,7 @@ Updates: no Sparkle yet. TODO with the plan in docs/RELEASING.md ("Updates").
   process of this user by ITERM_SESSION_ID. CLAUDE_CONFIG_DIR picks the folder (none means ~/.claude), and only the
   `oauthAccount` block of its .claude.json is read, never the Keychain, .credentials.json or a token.
   The label comes from ~/.pajama/accounts.json, else the email before @. Each account gets a stable colour.
-  The right ear shows the account tag for 3 s after the focus changes, then the status dot. The open island shows
+  The right ear always shows the status dot, switching tabs never flashes the account tag. The open island shows
   "label · plan" (never the email) and, when ~/.pajama/usage/<id>.json exists, 5h and 7d meters with the 5h reset time.
 - With the island on, the app opens without the full window. Opening the app again shows the window.
 - Menu bar dot: gray stopped, orange starting or a recent TLS client error, green listening, blue with a count
@@ -74,3 +74,9 @@ The stand-in prints real bridge log lines and exits on SIGINT. Add `-islandPinne
 session without AppleScript, also while iTerm2 is in the background. `PAJAMA_HOME=<folder>` points accounts.json
 and usage files elsewhere. `defaults write com.lukashellesch.PajamaBridge bridgeCommand <path>`
 sets the same thing persistently (`defaults delete com.lukashellesch.PajamaBridge bridgeCommand` to undo).
+
+`mac/PajamaBridge/scripts/fake-attention.sh [waiting|done|many|clear]` writes a sample `~/.pajama/attention.json` so the attention bubble
+(docs/attention.md) shows without the bridge. A running bridge rewrites that file on its next change, so run it after the bridge is up.
+`-bubbleIgnorePresence YES` shows bubbles even while idle or locked.
+The bubble pops up only when no terminal or code editor (iTerm2, Terminal, Ghostty, VS Code, Cursor and others) is frontmost, so it stays quiet while you work in one.
+It shows at the top right of every connected screen and follows screens as they come and go.

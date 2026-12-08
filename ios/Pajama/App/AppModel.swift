@@ -9,16 +9,34 @@ import UIKit
 /// `-mock` serves a fake tree and fake frames, `-screen <home|terminal|actions|scrollback|ports|preview|usage|mac|
 /// pairing|lock|newtab|groups|waiting|yaplord|briefing|approval|takeover|takeover-sheet|takeover-shared|takeover-live|takeover-connecting|
 /// mac-notakeover>` opens that tab and screen (AppNav.applyLaunchScreen, takeover ones in AppModel+Takeover).
-/// `-tab <id>` picks the mock tab `-screen terminal` opens.
+/// `-tab <id>` picks the mock tab `-screen terminal` opens. `-screen move` opens Move to group for it and
+/// `-screen move-error` sends a move the bridge refuses (the friendly alert).
+/// `-tree <mixed|empty>`: the mock Mac has iTerm2 groups plus PTY tabs and a PTY group, or no tabs at all.
 enum LaunchOptions {
     static let args = ProcessInfo.processInfo.arguments
     static var mock: Bool { args.contains("-mock") }
     static var screen: String? { value("-screen") }
     static var tab: String? { value("-tab") }
+    static var tree: String? { value("-tree") }
 
     static func value(_ flag: String) -> String? {
         guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
         return args[i + 1]
+    }
+}
+
+/// A failed request, ready for an alert: a title that fits the error and the bridge's own sentence.
+struct AppAlert: Identifiable {
+    let id = UUID()
+    var title: String
+    var message: String
+
+    static let defaultTitle = "Something went sideways"
+
+    /// `message` replaces the error's own sentence when the caller has a better one (an agent that can't start).
+    init(_ error: Error, message: String? = nil) {
+        title = TerminalErrors.title(code: (error as? BridgeError)?.code) ?? Self.defaultTitle
+        self.message = message ?? error.localizedDescription
     }
 }
 
@@ -34,6 +52,8 @@ final class AppModel {
     private(set) var selectedSlot: String?
     var notice: Notice?
     var errorMessage: String?
+    /// The alert's title for `errorMessage` when the error has a fitting one (capability errors). Nil: the general one.
+    var errorTitle: String?
     /// Fake bridges (MockBridge): the `-mock` launch argument, or the demo.
     private(set) var isMock: Bool
     /// "Try the demo" from the pairing screen (Release too): MockBridge data, nothing persisted, no
@@ -85,8 +105,9 @@ final class AppModel {
             return
         }
         machinesUnreadable = false
-        // Push keys of relay rooms no stored machine uses any more (an interrupted unpair).
-        RelayPushKeyStore.prune(keepingRooms: Set(records.compactMap { $0.mac.relayRoom }))
+        // Push keys no stored machine uses any more (an interrupted unpair). A relay machine keeps its
+        // room's key, a direct one the key of its derived room (DirectPushKey).
+        RelayPushKeyStore.prune(keepingRooms: Set(records.map { $0.mac.relayRoom ?? DirectPushKey.room(machineId: $0.mac.machineId) }))
         selectedSlot = UserDefaults.standard.string(forKey: Self.selectedKey)
         var stored: String?
         if let d = Keychain.get(Self.primaryKey), let s = String(data: d, encoding: .utf8), MachineStore.isValidSlot(s) { stored = s }
@@ -371,6 +392,7 @@ final class AppModel {
             mergeDuplicates(of: link, helloId: h.machine?.id)
             guard links.contains(where: { $0 === link }) else { return }
             link.features = Set(h.machine?.features ?? [])
+            link.os = h.machine?.os
             // Through the relay there is no HTTPS side channel and no binary frame yet: those features
             // stay hidden even when the bridge lists them (docs/relay-protocol.md section 16).
             if link.paired.isRelay { link.features.subtract(RelayMode.hiddenFeatures) }
@@ -1046,7 +1068,7 @@ final class AppModel {
                 old.stop()
             }
         }
-        if !isMock, let room = link.paired.relayRoom { RelayPushKeyStore.remove(room: room) }
+        if !isMock { removePushKey(of: link) }
         link.bridge = nil
         for a in link.approvals where wasPrimary { watch.resolveApproval(approvalId: a.approvalId) }
         link.resetLiveState()
@@ -1252,9 +1274,27 @@ final class AppModel {
         do {
             return try await bridge.request(req)
         } catch {
-            errorMessage = error.localizedDescription
+            showError(error)
             return nil
         }
+    }
+
+    /// Runs a request and hands a failure back instead of showing it: for a sheet that stays open and
+    /// shows the alert itself (the app-wide alert can't present over a sheet that is still closing).
+    func attempt(_ req: ClientRequest, on slot: String? = nil) async -> AppAlert? {
+        guard let bridge = link(slot: slot)?.bridge else { return AppAlert(BridgeError.notConnected) }
+        do {
+            _ = try await bridge.request(req)
+            return nil
+        } catch {
+            return AppAlert(error)
+        }
+    }
+
+    /// The app-wide alert for a failed request: the bridge's own sentence, titled for what went wrong.
+    func showError(_ error: Error, message: String? = nil) {
+        errorTitle = TerminalErrors.title(code: (error as? BridgeError)?.code)
+        errorMessage = message ?? error.localizedDescription
     }
 
     /// Creates a tab on `slot` (default the selected machine) and opens its terminal as soon as the tree
@@ -1262,11 +1302,13 @@ final class AppModel {
     /// ~/code), with `resume` as `claude --continue`. Returns the new tab's id, nil when it failed.
     /// `provider` (ROUND8 B): any agent CLI the machine has. Claude goes out as `claude: true` (every
     /// bridge knows it), another provider as `tab.create {provider}`.
+    /// `failed`: a sheet that stays open shows the error itself. Without it the app-wide alert does.
     @discardableResult
     func createTab(groupId: String?, cwd: String?, command: String?, claude: Bool = false, account: String? = nil,
-                   resume: Bool = false, provider: String? = nil, on slot: String? = nil) async -> String? {
+                   resume: Bool = false, provider: String? = nil, on slot: String? = nil,
+                   failed: ((AppAlert) -> Void)? = nil) async -> String? {
         guard let link = link(slot: slot), let bridge = link.bridge else {
-            errorMessage = BridgeError.notConnected.localizedDescription
+            if let failed { failed(AppAlert(BridgeError.notConnected)) } else { errorMessage = BridgeError.notConnected.localizedDescription }
             return nil
         }
         let agent = AgentProvider.clean(provider) ?? (claude ? AgentProvider.claude : nil)
@@ -1298,7 +1340,8 @@ final class AppModel {
                 claudeBooting[TabRef(slot: link.slot, tabId: opened)] = nil
                 bootingProvider[TabRef(slot: link.slot, tabId: opened)] = nil
             }
-            errorMessage = agent.flatMap { AgentProvider.startError(code: (error as? BridgeError)?.code, provider: $0) } ?? error.localizedDescription
+            let message = agent.flatMap { AgentProvider.startError(code: (error as? BridgeError)?.code, provider: $0) }
+            if let failed { failed(AppAlert(error, message: message)) } else { showError(error, message: message) }
             return nil
         }
         guard let reply = try? JSONDecoder().decode(TabCreateReply.self, from: data), let id = reply.tabId else { return nil }
@@ -1791,6 +1834,8 @@ final class AppModel {
     var features: Set<String> { current?.features ?? [] }
     /// Clipboard, open URL and screenshot: only a bridge on a Mac offers them (not Linux).
     func hasMacTools(on slot: String?) -> Bool { link(slot: slot)?.features.contains { $0.hasPrefix("mac.") } ?? false }
+    /// The symbol for "Show on <machine>": a MacBook only for a bridge that says it runs on macOS.
+    func machineSymbol(on slot: String?) -> String { link(slot: slot)?.os == "darwin" ? "macbook" : "desktopcomputer" }
     /// "Resume last" only where the bridge says it types `claude --continue` (an old one starts fresh).
     func supportsReplies(on slot: String?) -> Bool { link(slot: slot)?.features.contains(BridgeFeature.replies) ?? false }
     func supportsResume(on slot: String?) -> Bool { link(slot: slot)?.features.contains(BridgeFeature.resume) ?? false }
@@ -1917,8 +1962,22 @@ final class AppModel {
             if let token = PushToken.current { (link.bridge as? BridgeClient)?.registerRelayPush(token: token) }
             return
         }
-        if let token = PushToken.current { link.bridge?.send(.pushRegister(token: token, kind: "alert")) }
+        // A direct machine gets this phone's push key pair for it, so it can seal the alert text (docs/attention.md section 3).
+        if let token = PushToken.current {
+            let seal = DirectPushKey.forMachine(machineId: link.machineId).map {
+                PushSeal(key: RelayBytes.b64url($0.pushEncKey), room: RelayBytes.b64url($0.room))
+            }
+            link.bridge?.send(.pushRegister(token: token, kind: "alert", seal: seal))
+        }
         if link === primary, let token = liveActivity.token { link.bridge?.send(.pushRegister(token: token, kind: "liveactivity")) }
+    }
+
+    /// Unpair: the relay room's push key, or the direct machine's derived one, unless another stored
+    /// machine still uses that room (a duplicate slot of the same machine being merged away).
+    private func removePushKey(of link: MachineLink) {
+        let room = link.paired.relayRoom ?? DirectPushKey.room(machineId: link.machineId)
+        let others = links.filter { $0 !== link }.map { $0.paired.relayRoom ?? DirectPushKey.room(machineId: $0.machineId) }
+        if !others.contains(room) { RelayPushKeyStore.remove(room: room) }
     }
 
     private func registerPushEverywhere() {

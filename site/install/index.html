@@ -4,17 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Install Clusty: quick start for computer and phone</title>
-<meta name="description" content="Install Clusty in 3 steps: one curl line on macOS, Linux or Windows with WSL2, the iPhone TestFlight beta or the Android APK, and one QR code to pair. Free during the beta.">
+<meta name="description" content="Install Clusty in 3 steps: one curl line on macOS, Linux or Windows with WSL2, then clusty setup, then scan one QR code with the iPhone or Android app. Free during the beta.">
 <meta name="page-type" content="software">
 <meta name="site-kind" content="software">
 <link rel="canonical" href="https://clusty.lukashellesch.com/install/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Clusty">
 <meta property="og:title" content="Install Clusty: quick start for computer and phone">
-<meta property="og:description" content="Install Clusty in 3 steps: one curl line on macOS, Linux or Windows with WSL2, the iPhone TestFlight beta or the Android APK, and one QR code to pair. Free during the beta.">
+<meta property="og:description" content="Install Clusty in 3 steps: one curl line on macOS, Linux or Windows with WSL2, then clusty setup, then scan one QR code with the iPhone or Android app. Free during the beta.">
 <meta property="og:url" content="https://clusty.lukashellesch.com/install/">
 <meta property="og:image" content="https://clusty.lukashellesch.com/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Clusty: your terminals and AI agents, in your pocket. A smiling cloud beside an iPhone listing terminal tabs and an Apple Watch asking to approve a command.">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image:alt" content="Clusty: your terminals and AI agents, in your pocket. A smiling cloud beside an iPhone listing terminal tabs and an Apple Watch asking to approve a command.">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#070b14" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/favicon.png" type="image/png">
@@ -49,7 +53,7 @@
     <div>
       <p><span class="badge badge--on">Public beta, free</span></p>
       <h1>Install Clusty</h1>
-      <p>Three steps: put Clusty on your computer, get the app on your phone, and pair them with one QR code. Your terminal tabs show up in the app right after.</p>
+      <p>Three steps: install Clusty on your computer, run <code>clusty setup</code>, and scan its QR code with the app on your phone. Your terminal tabs show up in the app right after.</p>
     </div>
     <img src="/assets/img/clusty-happy-360.webp" alt="Clusty smiling" width="360" height="249">
   </div>
@@ -62,27 +66,25 @@
       <li class="quick__step">
         <h3>Install Clusty on your computer</h3>
         <div class="code"><pre><code><span class="dim">$ </span>curl -fsSL https://<span data-domain>clusty.lukashellesch.com</span>/install.sh | sh</code></pre></div>
-        <p>macOS and Linux. On Windows, run it inside WSL2. Linux and WSL need tmux too, see <a class="link" href="#linux">Linux</a> or <a class="link" href="#windows">Windows</a> below.</p>
+        <p>macOS and Linux. On Windows, run it inside WSL2, see <a class="link" href="#windows">Windows</a> below.</p>
       </li>
       <li class="quick__step">
-        <h3>Get the app on your phone</h3>
+        <h3>Run <code>clusty setup</code></h3>
+        <div class="code"><pre><code><span class="dim">$ </span>clusty setup</code></pre></div>
+        <p>It sees which terminal you use and suggests the best mode: iTerm2 when you run it there, tmux on a Linux server, Any terminal everywhere else (Ghostty, Terminal.app, Warp, Kitty, VS Code and more). Then it sets up your shell and your agents' status hooks, starts Clusty at login after asking you, and shows the pairing QR. Safe to run again, it only changes what is missing.</p>
+      </li>
+      <li class="quick__step">
+        <h3>Scan the QR with the app</h3>
         <div class="app-btns">
           <a class="btn" data-testflight href="https://testflight.apple.com/join/ppEg2Byf" rel="noopener"><span style="--m:url(/assets/icons/apple.svg)" class="btn__ico" aria-hidden="true"></span>Join the TestFlight beta</a>
           <p class="tf-note" data-testflight-note>The TestFlight beta is open. Install TestFlight first, then tap the link.</p>
           <p class="pending" data-testflight-pending hidden><b>iPhone and Apple Watch:</b> the TestFlight link is not up yet. Check back here soon.</p>
           <a class="btn btn--ghost" href="https://github.com/TheXik/clusty/releases/latest/download/clusty-android.apk"><span style="--m:url(/assets/icons/android.svg)" class="btn__ico" aria-hidden="true"></span>Download for Android</a>
         </div>
-        <p>iPhone with iOS 26, the Apple Watch app comes with it. Android 9 or later, <a class="link" href="#android">how to install the APK</a>.</p>
-      </li>
-      <li class="quick__step">
-        <h3>Start Clusty and pair</h3>
-        <div class="code"><pre><code><span class="dim">$ </span>clusty serve</code></pre></div>
-        <p>Keep it running. In a second terminal:</p>
-        <div class="code"><pre><code><span class="dim">$ </span>clusty pair</code></pre></div>
-        <p>Scan the QR code with the Clusty app, then type the 6-digit code your phone shows into the terminal.</p>
+        <p>Open the Clusty app, scan the QR in your terminal and type the 6-digit code your phone shows. iPhone with iOS 26 (the Apple Watch app comes with it) or Android 9 or later, <a class="link" href="#android">how to install the APK</a>.</p>
       </li>
     </ol>
-    <p class="fineprint">No account, no payment and no Tailscale needed. Your phone connects through the hosted relay, encrypted end to end.</p>
+    <p class="fineprint">No account, no payment and no Tailscale needed. Your phone connects through the hosted relay, encrypted end to end. <code>clusty setup --yes</code> takes every default without asking. Which terminal gets what is in the <a class="link" href="/docs/#terminals">terminals table</a>.</p>
     <div class="agent-setup" id="agent">
       <h3>Or let your coding agent do it</h3>
       <p>Paste this into Claude Code, Codex or any coding agent on the computer. It installs Clusty, starts it, tells you when to scan the QR, and if something breaks it can send the maintainer a short problem report after asking you.</p>
@@ -96,8 +98,8 @@
   <div class="wrap install-grid">
 
     <div class="install-block" id="platforms">
-      <h2>Step by step for your device</h2>
-      <p>Pick your computer or your phone. Each tab has every command you need.</p>
+      <h2 id="manual">Step by step, by hand</h2>
+      <p><code>clusty setup</code> does all of this for you. To do it yourself, pick your computer or your phone. Each tab has every command you need.</p>
       <div class="tabs">
         <div class="tablist" role="tablist" aria-label="Your device">
           <button role="tab" type="button" id="t-p-macos" data-key="macos" aria-controls="macos" aria-selected="true" tabindex="0">macOS</button>
@@ -110,21 +112,20 @@
         <div class="tabpanel" role="tabpanel" id="macos" aria-labelledby="t-p-macos">
           <ol class="how">
             <li><div><h3>Install the bridge</h3><div class="code"><pre><code><span class="dim">$ </span>curl -fsSL https://<span data-domain>clusty.lukashellesch.com</span>/install.sh | sh</code></pre></div><p>Apple silicon and Intel. It puts <code>clusty</code> in <code>~/.local/bin</code> after checking its SHA-256, with no admin rights. If that folder is not on your PATH yet, the installer prints the line for your shell, and the next commands with their full path so you can go on right away.</p></div></li>
-            <li><div><h3>Turn on the iTerm2 API</h3><p>In iTerm2 open Settings, then General, then Magic, and tick Enable Python API. Clusty reads and drives your tabs through it. The first time the bridge connects, macOS asks you once to allow it.</p></div></li>
+            <li><div><h3>Connect your terminal</h3><p><b>iTerm2:</b> open Settings, then General, then Magic, and tick Enable Python API. Clusty reads and drives your tabs through it. The first time the bridge connects, macOS asks you once to allow it.</p><p><b>Any other terminal</b> (Ghostty, Terminal.app, Warp, Kitty, WezTerm, Alacritty, VS Code, Cursor):</p><div class="code"><pre><code><span class="dim">$ </span>clusty shims install</code></pre></div><p>It adds small functions for claude, codex, gemini, agy, cursor-agent, aider, opencode and amp to your shell's rc file, with a backup first. Open a new terminal tab, then start your agent as usual and it shows up in the app.</p><p><b>tmux</b> (your groups as tmux sessions on the computer too): <code>brew install tmux</code>, then <code>clusty config backend tmux</code>, and work inside <code>tmux -L pajama attach</code>.</p></div></li>
+            <li><div><h3>Status hooks for your agents</h3><div class="code"><pre><code><span class="dim">$ </span>clusty hooks install</code></pre></div><p>Status chips and pushes for Claude Code. Add <code>--provider codex</code>, <code>gemini</code>, <code>agy</code> or <code>opencode</code> for those.</p></div></li>
             <li><div><h3>Start the bridge</h3><div class="code"><pre><code><span class="dim">$ </span>clusty serve</code></pre></div><p>Keep this terminal open. To start Clusty at login instead, run <code>clusty install</code>. It writes a LaunchAgent and prints the command that loads it.</p></div></li>
             <li><div><h3>Pair your phone</h3><div class="code"><pre><code><span class="dim">$ </span>clusty pair</code></pre></div><p>In a second terminal. Scan the QR with the app and type the 6-digit code the phone shows. More in <a class="link" href="#pair">Pairing</a>.</p></div></li>
-            <li><div><h3>Optional: status and other terminals</h3><div class="code"><pre><code><span class="dim">$ </span>clusty hooks install</code></pre></div><p>Status chips and pushes for Claude Code. Use <code>--provider codex</code> or <code>--provider gemini</code> for those. Not on iTerm2? <code>clusty shims install</code> makes claude, codex, gemini and other agents you start in any terminal show up in the app.</p></div></li>
           </ol>
-          <div class="note"><b>Prefer an app?</b> The signed and notarized Clusty Mac app runs the same bridge with a floating island at the top of the screen and a menu bar dot. Open the DMG, drag Clusty to Applications and start it. It has <code>clusty</code> inside, so you can skip step 1 and 3.<div class="app-btns"><a class="btn" href="https://github.com/TheXik/clusty/releases/download/v0.1.5/Clusty-0.1.5-macos-arm64.dmg" rel="noopener">Mac app, Apple silicon</a> <a class="btn" href="https://github.com/TheXik/clusty/releases/download/v0.1.5/Clusty-0.1.5-macos-x86_64.dmg" rel="noopener">Mac app, Intel</a></div>Coming later: Homebrew (<code>brew install thexik/tap/clusty</code>, <span class="badge badge--soon">Soon</span>).</div>
+          <div class="note"><b>Prefer an app?</b> The signed and notarized Clusty Mac app runs the same bridge with a floating island at the top of the screen and a menu bar dot. Open the DMG, drag Clusty to Applications and start it. It has <code>clusty</code> inside and starts the bridge itself, so skip "Install the bridge" and "Start the bridge".<div class="app-btns"><a class="btn" href="https://github.com/TheXik/clusty/releases/download/v0.1.6/Clusty-0.1.6-macos-arm64.dmg" rel="noopener">Mac app, Apple silicon</a> <a class="btn" href="https://github.com/TheXik/clusty/releases/download/v0.1.6/Clusty-0.1.6-macos-x86_64.dmg" rel="noopener">Mac app, Intel</a></div>Coming later: Homebrew (<code>brew install thexik/tap/clusty</code>, <span class="badge badge--soon">Soon</span>).</div>
         </div>
 
         <div class="tabpanel" role="tabpanel" id="linux" aria-labelledby="t-p-linux">
           <ol class="how">
-            <li><div><h3>Install tmux</h3><div class="code"><pre><code><span class="dim">$ </span>sudo apt install tmux</code></pre></div><p>Debian and Ubuntu. On other systems use your package manager. The bridge shows tmux sessions as groups and windows as tabs.</p></div></li>
-            <li><div><h3>Install the bridge</h3><div class="code"><pre><code><span class="dim">$ </span>curl -fsSL https://<span data-domain>clusty.lukashellesch.com</span>/install.sh | sh</code></pre></div><p>x86_64 and arm64, on glibc systems (not Alpine). It installs <code>clusty</code> to <code>~/.local/bin</code> and writes two systemd user units. It does not start them and never runs as root.</p><p>On Debian or Ubuntu you can use the .deb from the <a class="link" href="https://github.com/TheXik/clusty/releases/latest" rel="noopener">releases</a> instead. It puts <code>clusty</code> in <code>/usr/bin</code> and the units in <code>/usr/lib/systemd/user</code>:</p><div class="code"><pre><code><span class="dim">$ </span>sudo apt install ./clusty_*_amd64.deb</code></pre></div><p>Use <code>clusty_*_arm64.deb</code> on arm64. After a .deb install, run <code>systemctl --user daemon-reload</code> once as your own user.</p></div></li>
+            <li><div><h3>Install the bridge</h3><div class="code"><pre><code><span class="dim">$ </span>curl -fsSL https://<span data-domain>clusty.lukashellesch.com</span>/install.sh | sh</code></pre></div><p>x86_64 and arm64, on glibc systems (not Alpine). It installs <code>clusty</code> to <code>~/.local/bin</code> and writes two systemd user units. It does not start them and never runs as root.</p><p>On Debian or Ubuntu you can use the .deb from the <a class="link" href="https://github.com/TheXik/clusty/releases/latest" rel="noopener">releases</a> instead. It puts <code>clusty</code> in <code>/usr/bin</code> and the units in <code>/usr/lib/systemd/user</code>:</p><div class="code"><pre><code><span class="dim">$ </span>sudo apt install ./clusty_0.1.0_amd64.deb</code></pre></div><p>Use <code>clusty_0.1.0_arm64.deb</code> on arm64. After a .deb install, run <code>systemctl --user daemon-reload</code> once as your own user.</p></div></li>
+            <li><div><h3>Connect your terminal</h3><p><b>Any terminal</b> (GNOME Terminal, Konsole, Kitty, Alacritty, WezTerm, VS Code and others):</p><div class="code"><pre><code><span class="dim">$ </span>clusty shims install</code></pre></div><p>Open a new terminal tab, then start claude, codex or another agent as usual and it shows up in the app.</p><p><b>tmux</b> (best on a server you reach over ssh, real groups on the computer too):</p><div class="code"><pre><code><span class="dim">$ </span>sudo apt install tmux</code></pre></div><p>Debian and Ubuntu, other systems use their package manager. Clusty runs its own tmux server, apart from your usual tmux, so your config is never touched. Work inside it with <code>tmux -L pajama attach</code>: sessions show up as groups, windows as tabs.</p></div></li>
+            <li><div><h3>Status hooks for your agents</h3><div class="code"><pre><code><span class="dim">$ </span>clusty hooks install</code></pre></div><p>Status chips and pushes for Claude Code. Add <code>--provider codex</code>, <code>gemini</code>, <code>agy</code> or <code>opencode</code> for those.</p></div></li>
             <li><div><h3>Start Clusty as a service</h3><div class="code"><pre><code><span class="dim">$ </span>systemctl --user enable --now clusty-tmux.service clusty.service</code></pre></div><div class="code"><pre><code><span class="dim">$ </span>loginctl enable-linger "$USER"</code></pre></div><p>The second line keeps it running after you log out.</p></div></li>
-            <li><div><h3>Work inside Clusty's tmux</h3><div class="code"><pre><code><span class="dim">$ </span>tmux -L pajama attach</code></pre></div><p>Clusty runs its own tmux server, apart from your usual tmux, so your config is never touched. Every window you open there shows up in the app.</p></div></li>
-            <li><div><h3>Or keep your usual tabs</h3><div class="code"><pre><code><span class="dim">$ </span>clusty shims install</code></pre></div><p>Then open a new tab and start claude, codex, gemini or another agent as usual. It shows up in the app, no tmux needed. Colored tab groups exist only in Clusty's tmux and iTerm2: here each agent is its own tab, everything else works the same.</p></div></li>
             <li><div><h3>Pair your phone</h3><div class="code"><pre><code><span class="dim">$ </span>clusty pair</code></pre></div><p>Scan the QR with the app and type the 6-digit code the phone shows.</p></div></li>
           </ol>
         </div>
@@ -133,10 +134,9 @@
           <div class="note">Windows works in beta through WSL2. Clusty runs inside Ubuntu on WSL and sees the terminals that run there. PowerShell and cmd tabs outside WSL do not show up. A native Windows version comes later.</div>
           <ol class="how">
             <li><div><h3>Install Ubuntu in WSL</h3><div class="code"><pre><code><span class="dim">PS&gt; </span>wsl --install -d Ubuntu</code></pre></div><p>In PowerShell as administrator. Restart if Windows asks, then open Ubuntu from the Start menu and create your Linux user.</p></div></li>
-            <li><div><h3>Install tmux and Clusty inside Ubuntu</h3><div class="code"><pre><code><span class="dim">$ </span>sudo apt update &amp;&amp; sudo apt install -y tmux</code></pre></div><div class="code"><pre><code><span class="dim">$ </span>curl -fsSL https://<span data-domain>clusty.lukashellesch.com</span>/install.sh | sh</code></pre></div></div></li>
-            <li><div><h3>Start Clusty</h3><div class="code"><pre><code><span class="dim">$ </span>systemctl --user enable --now clusty-tmux.service clusty.service</code></pre></div><p>If that says systemd is not running, start both by hand instead and keep this window open:</p><div class="code"><pre><code><span class="dim">$ </span>tmux -L pajama new-session -d -s main</code></pre></div><div class="code"><pre><code><span class="dim">$ </span>clusty serve</code></pre></div></div></li>
-            <li><div><h3>Work inside Clusty's tmux</h3><div class="code"><pre><code><span class="dim">$ </span>tmux -L pajama attach</code></pre></div><p>Run this in any Ubuntu tab. Windows there show up in the app.</p></div></li>
-            <li><div><h3>Or keep your usual tabs</h3><div class="code"><pre><code><span class="dim">$ </span>clusty shims install</code></pre></div><p>Then open a new tab and start claude, codex, gemini or another agent as usual. It shows up in the app, no tmux needed. Colored tab groups exist only in Clusty's tmux and iTerm2: here each agent is its own tab, everything else works the same.</p></div></li>
+            <li><div><h3>Install Clusty inside Ubuntu</h3><div class="code"><pre><code><span class="dim">$ </span>curl -fsSL https://<span data-domain>clusty.lukashellesch.com</span>/install.sh | sh</code></pre></div><p>Then <code>clusty setup</code> does the rest, or go on by hand below.</p></div></li>
+            <li><div><h3>Connect your terminal</h3><div class="code"><pre><code><span class="dim">$ </span>clusty shims install</code></pre></div><p>Open a new Ubuntu tab in Windows Terminal and start your agent there as usual. To use Clusty's tmux instead, install it with <code>sudo apt install -y tmux</code> and work inside <code>tmux -L pajama attach</code>.</p></div></li>
+            <li><div><h3>Start Clusty</h3><div class="code"><pre><code><span class="dim">$ </span>systemctl --user enable --now clusty-tmux.service clusty.service</code></pre></div><p>If that says systemd is not running, start it by hand instead and keep this window open (with tmux, first run <code>tmux -L pajama new-session -d -s main</code>):</p><div class="code"><pre><code><span class="dim">$ </span>clusty serve</code></pre></div></div></li>
             <li><div><h3>Pair your phone</h3><div class="code"><pre><code><span class="dim">$ </span>clusty pair</code></pre></div><p>In a second Ubuntu tab. Scan the QR with the app and type the 6-digit code the phone shows.</p></div></li>
           </ol>
         </div>
@@ -195,10 +195,9 @@
         <details><summary>No QR code shows up</summary><p>"The Clusty bridge is not running on this computer" means <code>clusty serve</code> is not running. Start it, keep it open, and run <code>clusty pair</code> again in a second terminal. On Linux check <code>systemctl --user status clusty.service</code>.</p><p>"No answer from the bridge" means an older bridge is still running. Stop it and start <code>clusty serve</code> again.</p><p>"The relay did not open the pairing room" means the computer could not reach the relay. Check the internet connection and try again.</p></details>
         <details><summary>"Code does not match, pairing refused"</summary><p>Type the 6 digits exactly as the phone shows them. The code is on the phone, never on the computer. Then run <code>clusty pair</code> again: every QR works once.</p></details>
         <details><summary>"Pairing expired"</summary><p>The QR is valid for 5 minutes. Run <code>clusty pair</code> again and scan the new one.</p></details>
-        <details><summary>No tabs show up on Linux or WSL</summary><p>Clusty sees its own tmux server and agents started through the shims. For your usual tabs, run <code>clusty shims install</code> and start the agent again in a new tab. Check that tmux is installed (<code>sudo apt install tmux</code>), start it with <code>systemctl --user restart clusty-tmux.service clusty.service</code>, and work inside <code>tmux -L pajama attach</code>. The service expects tmux at <code>/usr/bin/tmux</code>.</p></details>
-        <details><summary>Why are my tabs not grouped or colored?</summary><p>Groups and colors come from iTerm2 tab colors and Clusty's tmux sessions. Agents started through the shims in other terminals show as single tabs without color. Screen, typing, approvals and pushes work the same.</p></details>
-        <details><summary>No tabs show up on macOS</summary><p>Turn on Enable Python API in iTerm2 under Settings, General, Magic, and allow Clusty when macOS asks. In other terminal apps, run <code>clusty shims install</code> and start your agent again.</p></details>
-        <details><summary>Windows and WSL notes</summary><p>Only terminals inside WSL show up. If <code>systemctl --user</code> fails, systemd is off in your WSL: use the two manual commands from the Windows tab. When Windows sleeps or WSL shuts down, the app shows the computer as offline.</p></details>
+        <details><summary>No tabs show up on Linux or WSL</summary><p>Run <code>clusty setup</code> again, it checks every step. Outside tmux, agents show up once the shims are in your shell: open a new terminal tab after <code>clusty shims install</code> and start the agent again. With tmux, Clusty sees only its own tmux server: check that tmux is installed, start it with <code>systemctl --user restart clusty-tmux.service clusty.service</code> and work inside <code>tmux -L pajama attach</code>.</p></details>
+        <details><summary>No tabs show up on macOS</summary><p>Run <code>clusty setup</code> again, it checks every step. In iTerm2, turn on Enable Python API under Settings, General, Magic, and allow Clusty when macOS asks. In other terminal apps, the shims must be in your shell: open a new terminal tab after <code>clusty shims install</code> and start your agent again.</p></details>
+        <details><summary>Windows and WSL notes</summary><p>Only terminals inside WSL show up. If <code>systemctl --user</code> fails, systemd is off in your WSL: keep <code>clusty serve</code> running in a tab, or turn systemd on with <code>systemd=true</code> under <code>[boot]</code> in <code>/etc/wsl.conf</code> and <code>wsl --shutdown</code>. When Windows sleeps or WSL shuts down, the app shows the computer as offline.</p></details>
         <details><summary>Android blocks the install</summary><p>Allow installs from the browser or file app you used, as in the Android tab. If Google Play Protect warns about an app it does not know yet, open the warning's details to install anyway.</p></details>
       </div>
       <p class="spaced">Still stuck? Write to <a class="link" href="mailto:clusty@lukashellesch.com">clusty@lukashellesch.com</a> or open an issue on <a class="link" href="https://github.com/TheXik/clusty/issues" rel="noopener">GitHub</a>.</p>

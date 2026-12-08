@@ -14,8 +14,16 @@ final class MockBridge: BridgeService {
 
     init(paired: PairedMac = MockBridge.pairedMac) {
         self.paired = paired
-        tree = paired.machineName == "Mac" ? MockBridge.initialTree : MockBridge.serverTree
+        tree = switch (paired.machineName == "Mac", LaunchOptions.tree) {
+        case (false, _): MockBridge.serverTree
+        case (true, "mixed"): MockBridge.mixedTree
+        case (true, "empty"): .empty
+        default: MockBridge.initialTree
+        }
     }
+
+    /// `-tree mixed`: the bridge reports sources, so it also says every source has groups.
+    private var reportsSources: Bool { tree.tabs.contains { $0.source != nil } || tree.groups.contains { $0.source != nil } }
 
     static let pairedMac = PairedMac(host: "alex-mac.tail0c0ffee.ts.net", ip: "100.101.7.42", port: 7878,
                                      fingerprint: String(repeating: "5a1e3b7c", count: 8), deviceId: "dev_mock_7f3a9c21",
@@ -68,6 +76,7 @@ final class MockBridge: BridgeService {
             // `-screen mac-notakeover`: a Mac whose bridge has no Clusty Takeover (the setup row).
             let takeover = LaunchOptions.screen == "mac-notakeover" ? [] : [BridgeFeature.takeover, BridgeFeature.takeoverDesktop]
             let features = (isMac ? ["mac.clipboard", "mac.open", "mac.screenshot"] + takeover : []) + ["accounts", "usage", "resume", "brief", BridgeFeature.replies, BridgeFeature.providers] + (isMac ? [BridgeFeature.groupsNest] : [BridgeFeature.health])
+                + (reportsSources ? [BridgeFeature.groupsAny] : [])
             var info = MachineInfo(id: paired.machineId, name: paired.machineName, os: isMac ? "darwin" : "linux",
                                    backend: isMac ? "iterm2" : "tmux", features: features)
             // The devbox has Claude and Codex only (no Gemini there).
@@ -155,7 +164,7 @@ final class MockBridge: BridgeService {
                 tab.sessions[0].provider = "claude"
                 tab.sessions[0].model = "claude-opus-5-5"
             }
-            tree.tabs.append(tab)
+            tree.tabs.append(placed(tab))
             if let gid = groupId, let gi = tree.groups.firstIndex(where: { $0.id == gid }) { tree.groups[gi].tabIds.append(id) }
             publish()
             if claude {
@@ -171,8 +180,8 @@ final class MockBridge: BridgeService {
             session.provider = provider
             session.model = Self.providers.first { $0.id == provider }?.defaultModel
             if provider == AgentProvider.codex { session.account = Self.codexAccount(account) }
-            tree.tabs.append(TermTab(id: id, title: AgentProvider.label(provider).lowercased(), groupId: groupId, windowId: "w1",
-                                     index: tree.tabs.count, sessions: [session]))
+            tree.tabs.append(placed(TermTab(id: id, title: AgentProvider.label(provider).lowercased(), groupId: groupId, windowId: "w1",
+                                            index: tree.tabs.count, sessions: [session])))
             if let gid = groupId, let gi = tree.groups.firstIndex(where: { $0.id == gid }) { tree.groups[gi].tabIds.append(id) }
             publish()
             return try JSONSerialization.data(withJSONObject: ["tabId": id, "sessionId": "s-\(id)", "trusted": true, "cwd": dir,
@@ -230,6 +239,12 @@ final class MockBridge: BridgeService {
             for i in tree.groups.indices { tree.groups[i].tabIds.removeAll { $0 == tabId } }
             publish()
         case let .tabMove(tabId, groupId, _):
+            // Like the bridge: a tab moves only into a group of its own terminal.
+            if let gid = groupId, let g = tree.groups.first(where: { $0.id == gid }),
+               let t = tree.tabs.first(where: { $0.id == tabId }), !TerminalSource.same(t.source, g.source) {
+                throw BridgeError.serverCode("That tab is in Ghostty and this group is in iTerm2, so it can't move there.",
+                                             code: TerminalErrors.sourceMismatch)
+            }
             for i in tree.groups.indices { tree.groups[i].tabIds.removeAll { $0 == tabId } }
             if let gid = groupId, let gi = tree.groups.firstIndex(where: { $0.id == gid }) { tree.groups[gi].tabIds.append(tabId) }
             if let ti = tree.tabs.firstIndex(where: { $0.id == tabId }) { tree.tabs[ti].groupId = groupId }
@@ -245,7 +260,15 @@ final class MockBridge: BridgeService {
         case let .groupCreate(name, color, tabIds):
             nextId += 1
             let gid = "g-\(nextId)"
-            tree.groups.append(TabGroup(id: gid, name: name, color: color, collapsed: false, tabIds: tabIds ?? []))
+            var group = TabGroup(id: gid, name: name, color: color, collapsed: false, tabIds: tabIds ?? [])
+            // The group lives in its first tab's terminal (iTerm2 when it starts empty).
+            if reportsSources {
+                let first = tree.tabs.first { tabIds?.contains($0.id) == true }
+                group.source = first?.source ?? TerminalSource.iterm2
+                group.windowId = first?.windowId ?? "w1"
+                group.canNest = true
+            }
+            tree.groups.append(group)
             for i in tree.tabs.indices where tabIds?.contains(tree.tabs[i].id) == true {
                 for g in tree.groups.indices where tree.groups[g].id != gid { tree.groups[g].tabIds.removeAll { $0 == tree.tabs[i].id } }
                 tree.tabs[i].groupId = gid
@@ -307,6 +330,10 @@ final class MockBridge: BridgeService {
         case let .takeoverDone(id, ok):
             try mockTab(id).end(ok ? .done : .failed)
         case let .groupParent(gid, parent):
+            if let pid = parent, let g = tree.groups.first(where: { $0.id == gid }), let p = tree.groups.first(where: { $0.id == pid }),
+               !TerminalSource.same(g.source, p.source) {
+                throw BridgeError.serverCode("Groups nest only inside one terminal.", code: TerminalErrors.sourceMismatch)
+            }
             if let gi = tree.groups.firstIndex(where: { $0.id == gid }) { tree.groups[gi].parentId = parent }
             publish()
         case let .groupDelete(gid):
@@ -347,6 +374,16 @@ final class MockBridge: BridgeService {
     }
 
     private func publish() { onEvent?(.tree(tree)) }
+
+    /// A new tab lands in its group's terminal (iTerm2 when ungrouped), like the bridge's composite source.
+    private func placed(_ tab: TermTab) -> TermTab {
+        guard reportsSources else { return tab }
+        var t = tab
+        let g = tab.groupId.flatMap { gid in tree.groups.first { $0.id == gid } }
+        t.source = g?.source ?? TerminalSource.iterm2
+        t.windowId = g?.windowId ?? "w1"
+        return t
+    }
 
     // MARK: Providers and brains (ROUND8)
 
@@ -622,6 +659,36 @@ final class MockBridge: BridgeService {
         let t = initialTree
         let tabs = t.tabs.filter { $0.groupId == "g-server" || $0.groupId == nil }
         return Tree(groups: t.groups.filter { $0.id == "g-server" }, tabs: tabs)
+    }()
+
+    /// `-tree mixed`: the iTerm2 groups of `initialTree` plus agents that PTY holders run in other terminals
+    /// (Ghostty, Terminal, VS Code): a PTY group and an ungrouped PTY tab the bridge can't raise (canFocus false).
+    static let mixedTree: Tree = {
+        var t = initialTree
+        for i in t.tabs.indices { t.tabs[i].source = TerminalSource.iterm2 }
+        for i in t.groups.indices {
+            t.groups[i].source = TerminalSource.iterm2
+            t.groups[i].windowId = "w1"
+            t.groups[i].canNest = true
+        }
+        var pty = [
+            tab("t-pty-blog", "blog post", "g-side", 13, cwd: "code/side/blog", job: "claude", .working, "Drafting the intro"),
+            tab("t-pty-dots", "dotfiles", "g-side", 14, cwd: "code/side/dotfiles", job: "zsh", nil),
+            tab("t-pty-notebook", "notebook", nil, 15, cwd: "code/side/notebook", job: "codex", nil),
+        ]
+        for i in pty.indices {
+            pty[i].source = TerminalSource.pty
+            pty[i].terminal = "Ghostty"
+            pty[i].windowId = "pty"
+        }
+        pty[2].canFocus = false
+        t.tabs += pty
+        t.groups.append(TabGroup(id: "g-side", name: "SIDE PROJECTS", color: "#BF5AF2", collapsed: false,
+                                 tabIds: ["t-pty-blog", "t-pty-dots"], windowId: "pty", source: TerminalSource.pty, canNest: true))
+        // PTY groups can be empty (iTerm2 ones can't).
+        t.groups.append(TabGroup(id: "g-scratch", name: "SCRATCH", color: "#64D2FF", collapsed: false,
+                                 tabIds: [], windowId: "pty", source: TerminalSource.pty, canNest: true))
+        return t
     }()
 
     static func previewHTML(port: Int) -> String {

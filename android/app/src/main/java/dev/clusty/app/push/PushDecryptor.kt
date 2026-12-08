@@ -44,6 +44,6 @@ class RoomPushDecryptor(private val rooms: () -> List<PushRoom>) : PushDecryptor
     /** Fixed phrases from the bridge, but still: one line, bounded, no control characters. */
     private fun sanitize(c: PushContent): PushContent {
         fun clean(s: String, max: Int) = s.filter { !Character.isISOControl(it) }.take(max)
-        return c.copy(title = clean(c.title, 80), body = clean(c.body, 240))
+        return c.copy(title = clean(c.title, 80), body = clean(c.body, 240), subtitle = c.subtitle?.let { clean(it, 120) }?.takeIf { it.isNotBlank() })
     }
 }

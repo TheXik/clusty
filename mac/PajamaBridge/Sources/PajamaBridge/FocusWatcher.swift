@@ -19,6 +19,10 @@ final class FocusWatcher: ObservableObject {
     @Published private(set) var usage: UsageSnapshot?
     /// Bumped when the focused account changes, so the island can show the tag for a moment.
     @Published private(set) var changed = 0
+    /// The focused iTerm2 session (uppercase unique id), nil while iTerm2 is not frontmost or cannot be asked.
+    @Published private(set) var focusedSession: String?
+    /// Called on the main actor whenever `focusedSession` changes (desktop.json writes at once).
+    var onSessionChange: (@MainActor () -> Void)?
 
     private var timer: Timer?
     private var busy = false
@@ -26,11 +30,13 @@ final class FocusWatcher: ObservableObject {
     private let worker = FocusWorker()
 
     private var observing = false
-    private var enabled = false
+    /// Who needs the watcher: the island, and the attention bubble while attention items exist.
+    private var reasons: Set<String> = []
+    private var enabled: Bool { !reasons.isEmpty }
 
     /// Starts following iTerm2 focus. Only asks iTerm2 while it is the frontmost app.
-    func begin() {
-        enabled = true
+    func begin(_ reason: String = "island") {
+        reasons.insert(reason)
         if !observing {
             observing = true
             observe()
@@ -38,9 +44,9 @@ final class FocusWatcher: ObservableObject {
         setActive(Self.fixedSession != nil || NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.itermBundle)
     }
 
-    func end() {
-        enabled = false
-        setActive(false)
+    func end(_ reason: String = "island") {
+        reasons.remove(reason)
+        if !enabled { setActive(false) }
     }
 
     private func observe() {
@@ -65,6 +71,7 @@ final class FocusWatcher: ObservableObject {
             timer?.invalidate()
             timer = nil
             publish(nil, nil)
+            publishSession(nil)
         }
     }
 
@@ -79,12 +86,13 @@ final class FocusWatcher: ObservableObject {
                 w.busy = false
                 guard w.timer != nil else { return }
                 switch result {
-                case .account(let a, let u): w.publish(a, u)
-                case .none: w.publish(nil, nil)
+                case .account(let s, let a, let u): w.publish(a, u); w.publishSession(s)
+                case .none(let s): w.publish(nil, nil); w.publishSession(s)
                 case .unavailable:
                     // Automation not allowed yet, or iTerm2 busy: ask again later, not every second.
                     w.backoffUntil = Date().addingTimeInterval(15)
                     w.publish(nil, nil)
+                    w.publishSession(nil)
                 }
             }
         }
@@ -97,11 +105,19 @@ final class FocusWatcher: ObservableObject {
         }
         if u != usage { usage = u }
     }
+
+    private func publishSession(_ s: String?) {
+        guard s != focusedSession else { return }
+        focusedSession = s
+        onSessionChange?()
+    }
 }
 
 enum FocusResult: Sendable {
-    case account(AccountInfo, UsageSnapshot?)
-    case none
+    /// The focused session runs Claude with this account.
+    case account(String, AccountInfo, UsageSnapshot?)
+    /// The focused session runs no Claude.
+    case none(String)
     case unavailable
 }
 
@@ -124,12 +140,12 @@ final class FocusWorker: @unchecked Sendable {
         defer { lock.unlock() }
         guard let session = focusedSession() else { return .unavailable }
         if Date().timeIntervalSince(procsAt) > 2 { refreshProcs() }
-        guard let p = procs.first(where: { $0.session == session }) else { return .none }
+        guard let p = procs.first(where: { $0.session == session }) else { return .none(session) }
         let registry = AccountRegistry.load(pajamaHome: pajamaHome)
         let oauth = oauthAccount(at: AccountResolver.claudeJSONPath(configDir: p.configDir, home: home))
         let info = AccountResolver.resolve(configDir: p.configDir, oauth: oauth, registry: registry, home: home)
         let usage = info.id.flatMap { UsageSnapshot.load(pajamaHome: pajamaHome, id: $0) }
-        return .account(info, usage)
+        return .account(session, info, usage)
     }
 
     /// The focused session's unique id, or nil when iTerm2 cannot be asked (no permission, no window).

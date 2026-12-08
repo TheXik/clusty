@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -47,6 +49,17 @@ fun ClustyApp(model: AppModel) {
                 val approval = model.visibleApproval
                 if (approval != null && model.screen != Screen.Pairing) {
                     ApprovalSheet(model, approval)
+                }
+
+                // A refused tab or group change: the computer's own sentence, never an error code.
+                model.alert?.let { msg ->
+                    AlertDialog(
+                        onDismissRequest = { model.alert = null },
+                        title = { Text("Couldn't do that") },
+                        text = { Text(msg) },
+                        confirmButton = { TextButton(onClick = { model.alert = null }) { Text("OK") } },
+                        containerColor = Clr.surfaceHi,
+                    )
                 }
 
                 model.toast?.let { msg ->

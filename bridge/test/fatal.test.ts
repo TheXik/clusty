@@ -71,6 +71,47 @@ test("no Tailscale and no relay block: serve keeps running relay only, with a pl
   }
 });
 
+test("Tailscale up but no usable certificate: serve keeps running relay only", async () => {
+  const { home, pajama, env } = tempHome();
+  // A Tailscale that answers, and a certificate the bridge cannot use (the same path a missing
+  // openssl takes). Direct mode goes off, the relay must stay up.
+  const ts = path.join(home, "tailscale");
+  fs.writeFileSync(ts, `#!/bin/sh\ncase "$1" in ip) echo 100.64.0.9 ;; status) echo '{"Self":{"DNSName":"t.example.ts.net.","UserID":1},"User":{"1":{"LoginName":"me@example.com"}}}' ;; *) exit 1 ;; esac\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(pajama, "tls-cert.pem"), "not a certificate", { mode: 0o600 });
+  fs.writeFileSync(path.join(pajama, "tls-key.pem"), "not a key", { mode: 0o600 });
+  fs.writeFileSync(path.join(pajama, "config.json"), JSON.stringify({ backend: "pty", tailscaleBin: ts }));
+  const srv = spawn(process.execPath, [path.join(SRC, "cli.ts"), "serve"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  let out = "";
+  srv.stdout.on("data", (d) => { out += String(d); });
+  srv.stderr.on("data", (d) => { out += String(d); });
+  try {
+    const end = Date.now() + 20_000;
+    while (!/Clusty is running/.test(out) && srv.exitCode === null && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+    assert.equal(srv.exitCode, null, `serve exited:\n${out}`);
+    assert.match(out, /direct mode off \(no TLS certificate\), relay only/);
+    assert.match(out, /relay mode on/);
+    assert.doesNotMatch(out, /fatal|bridge listening/);
+  } finally {
+    srv.kill("SIGTERM");
+    await new Promise((r) => srv.exitCode !== null ? r(null) : srv.once("exit", r));
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("ensureCert names the missing openssl in a sentence", async () => {
+  const { home, pajama } = tempHome();
+  const before = process.env.PAJAMA_HOME;
+  process.env.PAJAMA_HOME = pajama;
+  try {
+    const { ensureCert, NO_OPENSSL } = await import("../src/server/tls.ts");
+    assert.throws(() => ensureCert("h.example.ts.net", "100.64.0.9", path.join(home, "no-openssl")), (e: Error) => e.message === NO_OPENSSL);
+    assert.match(NO_OPENSSL, /^The openssl command is missing\..*Install openssl/);
+  } finally {
+    if (before === undefined) delete process.env.PAJAMA_HOME; else process.env.PAJAMA_HOME = before;
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test("an unhandled rejection and an uncaught exception exit 1, keep the pending async lines and log fatal", () => {
   for (const [kind, crash, msg] of [
     ["rejection", `Promise.reject(new Error("boom-rejection"));`, "unhandled rejection"],

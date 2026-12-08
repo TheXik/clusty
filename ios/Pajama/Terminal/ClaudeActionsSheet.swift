@@ -17,7 +17,10 @@ struct ClaudeActionsSheet: View {
     var onResume: () -> Void
     var onNewHere: () -> Void
     var onClose: () -> Void
-    var onShowOnMac: () -> Void
+    /// Nil when the bridge can't raise this tab on the computer (`canFocus` false): no "Show on" row.
+    var onShowOnMac: (() -> Void)?
+    var machineName = "Mac"
+    var machineSymbol = "macbook"
     /// ROUND8 B: the agent Start and New here use ("Codex"), and the non-Claude agent running here, if any.
     var startName = "Claude"
     var runningAgent: String? = nil
@@ -72,7 +75,9 @@ struct ClaudeActionsSheet: View {
 
                 Section {
                     row("New \(runningAgent ?? (hasClaude ? "Claude" : startName)) here", detail: folder, symbol: "plus.rectangle.on.rectangle", tint: Theme.moon) { run(onNewHere) }
-                    row("Show on Mac", symbol: "macbook") { run(onShowOnMac) }
+                    if let onShowOnMac {
+                        row("Show on \(machineName)", symbol: machineSymbol) { run(onShowOnMac) }
+                    }
                     row("Close tab", symbol: "xmark.rectangle", tint: Color(red: 1, green: 0.42, blue: 0.45)) {
                         if busy { confirmClose = true } else { run(onClose) }
                     }

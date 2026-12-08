@@ -8,13 +8,17 @@
 //   - CLUSTY_NO_WRAP is set (opt out for one command or a whole shell),
 //   - CLUSTY_SESSION_ID is set (already inside a holder: never wrap twice),
 //   - stdin or stdout is not a terminal (`claude -p ... | jq`, scripts),
-//   - ITERM_SESSION_ID is set (the bridge reads iTerm2 natively, a wrapper would list it twice;
-//     CLUSTY_WRAP_ITERM=1 wraps anyway), or the bridge's own tmux runs it (TMUX socket "pajama"),
+//   - ITERM_SESSION_ID is set and the bridge reads iTerm2 natively (backend iterm2: a wrapper would
+//     list it twice, CLUSTY_WRAP_ITERM=1 wraps anyway). In tmux or pty mode the bridge does not
+//     read iTerm2, so the block is rendered without that check and iTerm2 tabs are wrapped too,
+//   - the bridge's own tmux runs it (TMUX on the bridge's socket, config.json tmuxSocket, "pajama"
+//     by default),
 //   - the clusty launcher is gone (bridge stack not installed or moved).
 // `clusty run` itself falls back to running the agent directly when its PTY layer cannot start.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { readUserConfig, tmuxSocketName } from "../config.ts";
 
 export const SHIM_AGENTS = ["claude", "codex", "gemini", "agy", "cursor-agent", "aider", "opencode", "amp"] as const;
 export type ShellKind = "zsh" | "bash" | "fish";
@@ -39,15 +43,31 @@ export function rcFileFor(shell: ShellKind, home: string, env: NodeJS.ProcessEnv
   return path.join(env.XDG_CONFIG_HOME && path.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path.join(home, ".config"), "fish", "config.fish");
 }
 
-/** The block for one shell, markers included, ending with a newline. */
-export function renderBlock(shell: ShellKind, clusty: string): string {
+/**
+ * False only when the backend is set to tmux or pty (PAJAMA_BACKEND or config.json): the bridge
+ * then does not read iTerm2, so agents in iTerm2 tabs must be wrapped to show up. Elsewhere iTerm2
+ * does not exist (Linux) and the check in the block never matters.
+ */
+export function itermReadNatively(env: NodeJS.ProcessEnv = process.env): boolean {
+  const b = env.PAJAMA_BACKEND || readUserConfig().backend;
+  return b !== "tmux" && b !== "pty";
+}
+
+/**
+ * The block for one shell, markers included, ending with a newline. `tmuxSocket`: the bridge's tmux
+ * -L name. `itermNative`: the bridge reads iTerm2 itself, so the shims step aside in iTerm2 tabs.
+ */
+export function renderBlock(shell: ShellKind, clusty: string, tmuxSocket = "pajama", itermNative = true): string {
   if (!path.isAbsolute(clusty) || /[\u0000-\u001f\u007f]/.test(clusty)) throw new Error("the clusty launcher must be an absolute path");
+  // Goes into a shell pattern unquoted: only names tmux itself would take from the bridge.
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(tmuxSocket)) throw new Error("bad tmux socket name");
   const head = [BEGIN, "# Managed by `clusty shims`. Starts agent CLIs through Clusty so the phone sees them in any terminal.", "# Opt out: CLUSTY_NO_WRAP=1. Remove: clusty shims uninstall."];
   if (shell === "fish") {
+    const iterm = itermNative ? ` and begin; test -z "$ITERM_SESSION_ID"; or test -n "$CLUSTY_WRAP_ITERM"; end;` : "";
     return [
       ...head,
       "function __clusty_run",
-      `    if test -z "$CLUSTY_NO_WRAP"; and test -z "$CLUSTY_SESSION_ID"; and isatty stdin; and isatty stdout; and begin; test -z "$ITERM_SESSION_ID"; or test -n "$CLUSTY_WRAP_ITERM"; end; and not string match -q '*/pajama,*' -- "$TMUX"; and test -x ${fq(clusty)}`,
+      `    if test -z "$CLUSTY_NO_WRAP"; and test -z "$CLUSTY_SESSION_ID"; and isatty stdin; and isatty stdout;${iterm} and not string match -q '*/${tmuxSocket},*' -- "$TMUX"; and test -x ${fq(clusty)}`,
       `        ${fq(clusty)} run -- $argv`,
       "    else",
       "        command $argv",
@@ -58,11 +78,12 @@ export function renderBlock(shell: ShellKind, clusty: string): string {
       "",
     ].join("\n");
   }
+  const iterm = itermNative ? ` && { [ -z "\${ITERM_SESSION_ID:-}" ] || [ -n "\${CLUSTY_WRAP_ITERM:-}" ]; }` : "";
   return [
     ...head,
     "__clusty_run() {",
-    `  if [ -z "\${CLUSTY_NO_WRAP:-}" ] && [ -z "\${CLUSTY_SESSION_ID:-}" ] && [ -t 0 ] && [ -t 1 ] && { [ -z "\${ITERM_SESSION_ID:-}" ] || [ -n "\${CLUSTY_WRAP_ITERM:-}" ]; } && [ -x ${sq(clusty)} ]; then`,
-    `    case "\${TMUX:-}" in */pajama,*) command "$@"; return ;; esac`,
+    `  if [ -z "\${CLUSTY_NO_WRAP:-}" ] && [ -z "\${CLUSTY_SESSION_ID:-}" ] && [ -t 0 ] && [ -t 1 ]${iterm} && [ -x ${sq(clusty)} ]; then`,
+    `    case "\${TMUX:-}" in */${tmuxSocket},*) command "$@"; return ;; esac`,
     `    ${sq(clusty)} run -- "$@"`,
     "  else",
     `    command "$@"`,
@@ -143,6 +164,10 @@ export interface ShimOptions {
   shells?: readonly ShellKind[];
   env?: NodeJS.ProcessEnv;
   now?: Date;
+  /** The bridge's tmux socket name. Default: config.ts tmuxSocketName() (PAJAMA_TMUX_SOCKET, config.json, "pajama"). */
+  tmuxSocket?: string;
+  /** The bridge reads iTerm2 natively (the shims step aside there). Default: itermReadNatively(). */
+  itermNative?: boolean;
 }
 
 /**
@@ -158,9 +183,11 @@ export function pickShells(o: ShimOptions): ShellKind[] {
 
 export function installShims(o: ShimOptions): ShimResult[] {
   const now = o.now ?? new Date();
+  const socket = o.tmuxSocket ?? tmuxSocketName();
+  const native = o.itermNative ?? itermReadNatively();
   return pickShells(o).map((shell) => {
     const file = target(rcFileFor(shell, o.home, o.env ?? process.env));
-    const block = renderBlock(shell, o.clusty);
+    const block = renderBlock(shell, o.clusty, socket, native);
     let text = "";
     let existed = true;
     try { text = fs.readFileSync(file, "utf8"); } catch (e) {
@@ -193,12 +220,14 @@ export function uninstallShims(o: Omit<ShimOptions, "clusty">): ShimResult[] {
 }
 
 export function shimsStatus(o: ShimOptions): Array<{ shell: ShellKind; file: string; state: "current" | "outdated" | "absent" }> {
+  const socket = o.tmuxSocket ?? tmuxSocketName();
+  const native = o.itermNative ?? itermReadNatively();
   return SHELLS.map((shell) => {
     const file = target(rcFileFor(shell, o.home, o.env ?? process.env));
     let text = "";
     try { text = fs.readFileSync(file, "utf8"); } catch { return { shell, file, state: "absent" as const }; }
     if (!text.includes(BEGIN)) return { shell, file, state: "absent" as const };
-    return { shell, file, state: text.includes(renderBlock(shell, o.clusty)) ? "current" as const : "outdated" as const };
+    return { shell, file, state: text.includes(renderBlock(shell, o.clusty, socket, native)) ? "current" as const : "outdated" as const };
   });
 }
 

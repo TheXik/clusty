@@ -11,9 +11,11 @@
 //
 // Capabilities a source lacks (groups, nesting, moving tabs, program-named tabs) are answered here:
 // a clear error for an operation, "none" for a query, so the server and the agent never branch.
+// Errors are CompositeErrors: a code (E_UNSUPPORTED, E_SOURCE_MISMATCH, E_NOT_FOUND) and a sentence
+// for people that names the terminals involved ("Ghostty", "iTerm2", "tmux").
 import { EventEmitter } from "node:events";
 import type { CreateTabOpts, SessionVar, TerminalBackend, TerminalSource } from "../backend.ts";
-import type { ScreenFrame, Tree, TreeGroup, TreeSession, TreeTab } from "./types.ts";
+import { TerminalError, type ScreenFrame, type Tree, type TreeGroup, type TreeSession, type TreeSource, type TreeTab } from "./types.ts";
 
 export interface SourceEntry {
   /** Short name for logs and errors ("iterm2", "tmux", "pty"). */
@@ -23,15 +25,23 @@ export interface SourceEntry {
   source: TerminalSource;
 }
 
-export class CompositeError extends Error {
-  code: string;
-  constructor(code: string, message: string) { super(`${code}: ${message}`); this.code = code; }
+/** A capability error: `code` for programs, the message is a plain sentence for people. */
+export class CompositeError extends TerminalError {}
+
+const SOURCES: ReadonlySet<string> = new Set<TreeSource>(["iterm2", "tmux", "pty"]);
+
+/** A source's name for people. */
+export function sourceLabel(name: string): string {
+  return name === "iterm2" ? "iTerm2" : name === "tmux" ? "tmux" : name === "pty" ? "your other terminals" : name;
 }
 
 export class CompositeBackend extends EventEmitter implements TerminalBackend {
   tree: Tree = { groups: [], tabs: [] };
   readonly entries: readonly SourceEntry[];
   private treeJson = "";
+  /** Which source each composite window id came from. iTerm2's own window ids start with "pty-",
+   * so a window id is routed by where it was seen, never by its prefix. */
+  private windowOwner = new Map<string, SourceEntry>();
   private wasConnected = false;
 
   constructor(entries: SourceEntry[]) {
@@ -72,11 +82,13 @@ export class CompositeBackend extends EventEmitter implements TerminalBackend {
   /**
    * The first source's connection events pass through as they always did (the phone's "iTerm2
    * connected" notices). Another source only adds "connected" when nothing was connected before.
+   * The event carries the source's name for people ("iTerm2", "tmux", "Clusty sessions").
    */
   private onConnection(e: SourceEntry, on: boolean): void {
     const any = this.connected;
-    if (e === this.entries[0]) this.emit(on ? "connected" : "disconnected");
-    else if (on && !this.wasConnected) this.emit("connected");
+    const label = e.name === "pty" ? "Clusty sessions" : sourceLabel(e.name);
+    if (e === this.entries[0]) this.emit(on ? "connected" : "disconnected", label);
+    else if (on && !this.wasConnected) this.emit("connected", label);
     this.wasConnected = any;
     this.rebuild();
   }
@@ -112,7 +124,50 @@ export class CompositeBackend extends EventEmitter implements TerminalBackend {
     for (const e of this.entries) if (e.prefix && id.startsWith(e.prefix)) return { e, raw: id.slice(e.prefix.length) };
     const first = this.entries[0];
     if (first.prefix === "") return { e: first, raw: id };
-    throw new CompositeError("E_UNKNOWN_ID", "no terminal has this id");
+    throw new CompositeError("E_NOT_FOUND", "That tab or group is gone.");
+  }
+
+  /** The wire field `terminal`: the app a tab is shown in, when known. */
+  private terminalOf(e: SourceEntry, rawTabId: string): { terminal?: string } {
+    if (e.name === "iterm2" || e.name === "tmux") return { terminal: sourceLabel(e.name) };
+    let l: string | null = null;
+    try { l = e.source.terminalLabel?.(rawTabId) ?? null; } catch { /* unknown */ }
+    if (l === "a background session") return { terminal: "Background" };
+    return l ? { terminal: l } : {};
+  }
+
+  /** Where a tab lives, for people: its terminal app when the source knows it ("Ghostty"), else the source. */
+  private tabLabel(e: SourceEntry, rawTabId: string): string {
+    let l: string | null = null;
+    try { l = e.source.terminalLabel?.(rawTabId) ?? null; } catch { /* the source's name then */ }
+    return l ?? (e.name === "pty" ? "another terminal" : sourceLabel(e.name));
+  }
+
+  /**
+   * A Clusty session running inside iTerm2 or tmux (CLUSTY_WRAP_ITERM=1, `clusty run` in a tmux pane)
+   * is labeled "iTerm2" too. Next to that source's own groups a sentence must not say "iTerm2 and
+   * iTerm2": returns the shared label then, else null.
+   */
+  private sharedLabel(e: SourceEntry, rawTabId: string, other: SourceEntry): string | null {
+    const l = this.tabLabel(e, rawTabId);
+    return e !== other && other.name !== "pty" && l === sourceLabel(other.name) ? l : null;
+  }
+
+  /** tabLabel, with "through Clusty" when another source of this machine has the same name. */
+  private tabWhere(e: SourceEntry, rawTabId: string): string {
+    const l = this.tabLabel(e, rawTabId);
+    return e.name === "pty" && this.entries.some((o) => this.sharedLabel(e, rawTabId, o)) ? `${l} through Clusty` : l;
+  }
+
+  /** "is in iTerm2", or for the PTY store "holds tabs from your other terminals". */
+  private groupWhere(e: SourceEntry): string {
+    return e.name === "pty" ? "holds tabs from your other terminals" : `is in ${sourceLabel(e.name)}`;
+  }
+
+  /** True when every connected source has groups (and one is connected): hello feature "groups.any". */
+  get groupsEverywhere(): boolean {
+    const on = this.entries.filter((e) => e.source.connected);
+    return on.length > 0 && on.every((e) => typeof e.source.createGroup === "function");
   }
 
   /** The composite id of a source's own id. */
@@ -124,21 +179,26 @@ export class CompositeBackend extends EventEmitter implements TerminalBackend {
   private rebuild(): void {
     const groups: TreeGroup[] = [];
     const tabs: TreeTab[] = [];
+    const windows = new Map<string, SourceEntry>();
     for (const e of this.entries) {
       const p = (id: string) => e.prefix + id;
+      for (const x of [...e.source.tree.groups, ...e.source.tree.tabs]) if (!windows.has(p(x.windowId))) windows.set(p(x.windowId), e);
       const t = e.source.tree;
+      const source = SOURCES.has(e.name) ? { source: e.name as TreeSource } : {};
+      const canNest = !!e.source.nestedGroups && typeof e.source.setGroupParent === "function";
       for (const g of t.groups) {
         if (!this.owns(e, g.id)) continue;
-        groups.push({ ...g, id: p(g.id), windowId: p(g.windowId), tabIds: g.tabIds.filter((x) => this.owns(e, x)).map(p), parentId: g.parentId === null ? null : p(g.parentId) });
+        groups.push({ ...g, id: p(g.id), windowId: p(g.windowId), tabIds: g.tabIds.filter((x) => this.owns(e, x)).map(p), parentId: g.parentId === null ? null : p(g.parentId), ...source, canNest });
       }
       for (const tab of t.tabs) {
         if (!this.owns(e, tab.id)) continue;
         tabs.push({
-          ...tab, id: p(tab.id), groupId: tab.groupId === null ? null : p(tab.groupId), windowId: p(tab.windowId),
+          ...tab, ...source, ...this.terminalOf(e, tab.id), id: p(tab.id), groupId: tab.groupId === null ? null : p(tab.groupId), windowId: p(tab.windowId),
           sessions: tab.sessions.filter((s) => this.owns(e, s.id)).map((s): TreeSession => ({ ...s, id: p(s.id) })),
         });
       }
     }
+    this.windowOwner = windows;
     const next = { groups, tabs };
     const j = JSON.stringify(next);
     this.tree = next;
@@ -220,8 +280,9 @@ export class CompositeBackend extends EventEmitter implements TerminalBackend {
       raw.groupId = r.raw;
     }
     if (o.windowId) {
-      const r = this.route(o.windowId);
-      if (e && e !== r.e) throw new CompositeError("E_SOURCE_MISMATCH", "that group and window are in different terminals");
+      const owner = this.windowOwner.get(o.windowId);
+      const r = owner ? { e: owner, raw: o.windowId.slice(owner.prefix.length) } : this.route(o.windowId);
+      if (e && e !== r.e) throw new CompositeError("E_SOURCE_MISMATCH", `That group ${this.groupWhere(e)} and that window is in ${sourceLabel(r.e.name)}, so the tab can't open there.`);
       e = r.e;
       raw.windowId = r.raw;
     }
@@ -253,10 +314,15 @@ export class CompositeBackend extends EventEmitter implements TerminalBackend {
     let g: string | null | undefined = groupId;
     if (typeof groupId === "string") {
       const r = this.route(groupId);
-      if (r.e !== e) throw new CompositeError("E_SOURCE_MISMATCH", "a tab cannot move into a group of another terminal");
+      if (r.e !== e) {
+        const same = this.sharedLabel(e, raw, r.e);
+        throw new CompositeError("E_SOURCE_MISMATCH", same
+          ? `That tab runs through Clusty inside ${same}, so it can't join ${same}'s own groups, only groups of your other terminals.`
+          : `That tab is in ${this.tabLabel(e, raw)} and this group ${this.groupWhere(r.e)}, so it can't move there.`);
+      }
       g = r.raw;
     }
-    if (!e.source.moveTab) throw new CompositeError("E_UNSUPPORTED", `tabs in ${e.name} cannot be moved`);
+    if (!e.source.moveTab) throw new CompositeError("E_UNSUPPORTED", `Tabs in ${this.tabLabel(e, raw)} can't be moved from the phone.`);
     await e.source.moveTab(raw, g, index);
     this.rebuild();
   }
@@ -268,9 +334,21 @@ export class CompositeBackend extends EventEmitter implements TerminalBackend {
   async createGroup(name: string, color: string, tabIds?: string[], parentId?: string): Promise<{ groupId: string; tabIds: string[] }> {
     const ids = [...(tabIds ?? []), ...(parentId ? [parentId] : [])].map((id) => this.route(id));
     const e = ids[0]?.e ?? this.entries.find((x) => x.source.connected && x.source.createGroup) ?? this.entries.find((x) => x.source.createGroup);
-    if (!e) throw new CompositeError("E_UNSUPPORTED", "no terminal here has groups");
-    if (ids.some((r) => r.e !== e)) throw new CompositeError("E_SOURCE_MISMATCH", "a group holds tabs of one terminal only");
-    if (!e.source.createGroup) throw new CompositeError("E_UNSUPPORTED", `${e.name} has no groups`);
+    if (!e) throw new CompositeError("E_UNSUPPORTED", "No terminal on this computer has tab groups.");
+    const tabRoutes = ids.slice(0, tabIds?.length ?? 0);
+    if (tabRoutes.some((r) => r.e !== e)) {
+      const where = [...new Set(tabRoutes.map((r) => this.tabWhere(r.e, r.raw)))];
+      const list = where.length > 1 ? `${where.slice(0, -1).join(", ")} and ${where.at(-1)}` : "different terminals";
+      throw new CompositeError("E_SOURCE_MISMATCH", `A group can only hold tabs from one terminal, and these tabs are in ${list}.`);
+    }
+    if (ids.some((r) => r.e !== e)) {
+      const pe = ids[ids.length - 1].e;
+      const same = this.sharedLabel(e, ids[0].raw, pe);
+      throw new CompositeError("E_SOURCE_MISMATCH", same
+        ? `These tabs run through Clusty inside ${same}, so the new group can't go inside one of ${same}'s own groups.`
+        : `These tabs are in ${this.tabLabel(e, ids[0].raw)} and that group ${this.groupWhere(pe)}, so the new group can't go inside it.`);
+    }
+    if (!e.source.createGroup) throw new CompositeError("E_UNSUPPORTED", `${tabIds?.length ? this.tabLabel(e, ids[0].raw) : sourceLabel(e.name)} has no tab groups.`);
     const rawTabs = tabIds?.length ? ids.slice(0, tabIds.length).map((r) => r.raw) : undefined;
     const r = await e.source.createGroup(name, color, rawTabs, parentId ? ids[ids.length - 1].raw : undefined);
     this.rebuild();
@@ -280,7 +358,7 @@ export class CompositeBackend extends EventEmitter implements TerminalBackend {
   private groupOp(groupId: string, op: "renameGroup" | "colorGroup" | "deleteGroup"): { e: SourceEntry; raw: string; fn: (raw: string, v?: string) => Promise<void> } {
     const { e, raw } = this.route(groupId);
     const fn = e.source[op];
-    if (!fn) throw new CompositeError("E_UNSUPPORTED", `${e.name} has no groups`);
+    if (!fn) throw new CompositeError("E_UNSUPPORTED", `${sourceLabel(e.name)} has no tab groups.`);
     return { e, raw, fn: fn.bind(e.source) as (raw: string, v?: string) => Promise<void> };
   }
 
@@ -307,20 +385,27 @@ export class CompositeBackend extends EventEmitter implements TerminalBackend {
     let p: string | null = null;
     if (parentId !== null) {
       const r = this.route(parentId);
-      if (r.e !== e) throw new CompositeError("E_SOURCE_MISMATCH", "groups nest only inside one terminal");
+      if (r.e !== e) throw new CompositeError("E_SOURCE_MISMATCH", `This group ${this.groupWhere(e)} and that one ${this.groupWhere(r.e)}, so one can't go inside the other.`);
       p = r.raw;
     }
-    if (!e.source.setGroupParent || !e.source.nestedGroups) throw new CompositeError("E_UNSUPPORTED", `${e.name} groups cannot nest`);
+    if (!e.source.setGroupParent || !e.source.nestedGroups) {
+      throw new CompositeError("E_UNSUPPORTED", e.name === "iterm2" && e.source.setGroupParent ? "This iTerm2 can't nest groups. Updating iTerm2 fixes that." : `Groups in ${sourceLabel(e.name)} can't be nested.`);
+    }
     await e.source.setGroupParent(raw, p);
     this.rebuild();
   }
 
-  /** Union of every source's program-named tabs. A source answering null (unknown) counts all its tabs. */
+  /**
+   * Union of every source's program-named tabs. A source answering null (unknown) or failing (iTerm2
+   * disconnected) counts all its own tabs, never every source's: one source down must not mark the
+   * groups of the others as program-named.
+   */
   async programNamedTabs(): Promise<Set<string> | null> {
     const out = new Set<string>();
     for (const e of this.entries) {
       if (!e.source.programNamedTabs) continue;
-      const s = await e.source.programNamedTabs();
+      let s: Set<string> | null;
+      try { s = await e.source.programNamedTabs(); } catch { s = null; }
       const ids = s === null ? e.source.tree.tabs.map((t) => t.id) : [...s];
       for (const id of ids) if (this.owns(e, id)) out.add(e.prefix + id);
     }

@@ -14,6 +14,9 @@ export interface TreeSession {
   claude: { status: ClaudeStatus; detail?: string } | null;
 }
 
+/** Which terminal source a tab or group lives in (set by the composite). */
+export type TreeSource = "iterm2" | "tmux" | "pty";
+
 export interface TreeTab {
   id: string;
   title: string;
@@ -22,6 +25,13 @@ export interface TreeTab {
   windowId: string;
   index: number;
   sessions: TreeSession[];
+  /** The source this tab lives in. A tab moves only into a group of the same source. */
+  source?: TreeSource;
+  /** false: the bridge cannot raise this tab on the computer. Missing = true (old bridges). */
+  canFocus?: boolean;
+  /** The terminal app the tab is shown in, for people ("Ghostty", "iTerm2", "Windows Terminal",
+   * "Background" for a session no window shows). Missing when unknown. */
+  terminal?: string;
 }
 
 export interface TreeGroup {
@@ -34,6 +44,10 @@ export interface TreeGroup {
   tabIds: string[];
   /** The group this one is nested in (backends with nesting, one level deep). null = top-level. */
   parentId: string | null;
+  /** The source this group lives in. */
+  source?: TreeSource;
+  /** This group's source nests groups one level deep. Missing = the machine-wide "groups.nest" feature. */
+  canNest?: boolean;
 }
 
 export interface Tree {
@@ -47,6 +61,15 @@ export interface ScreenFrame {
   rows: number;
   cursor: { x: number; y: number };
   ansi: string;
+}
+
+/**
+ * A terminal capability error for the phone: `code` (E_UNSUPPORTED, E_SOURCE_MISMATCH, E_NOT_FOUND,
+ * ...) and a plain sentence for people as the message, never prefixed with the code.
+ */
+export class TerminalError extends Error {
+  code: string;
+  constructor(code: string, message: string) { super(message); this.code = code; }
 }
 
 /** Session/tab/window/group ids are injected into invocation strings and argv, so they must be plain. */

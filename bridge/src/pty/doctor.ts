@@ -106,6 +106,12 @@ export async function checks(o: { home?: string; userHome?: string; env?: NodeJS
     out.push({ name: "network", level: "ok", detail: state === "Running" ? `relay ${host}, plus Tailscale direct` : `relay ${host}` });
   } else if (state === "Running") out.push({ name: "network", level: "ok", detail: "Tailscale running (relay turned off in config.json)" });
   else out.push({ name: "network", level: "fail", detail: ts === null ? `relay off and Tailscale not found at ${cfg.tailscaleBin}` : `relay off and Tailscale is ${state || "not running"}`, fix: "remove \"relay\": {\"enabled\": false} from ~/.pajama/config.json, or install and log in to Tailscale" });
+  const { awayHealth, macSleepDisabled, readState } = await import("../away.ts");
+  const away = readState(home);
+  const health = awayHealth(away);
+  if (away && health === "on") out.push({ name: "away", level: "ok", detail: `away mode on${away.lid ? ", lid closed ok" : ""}` });
+  else if (away && away.platform === "mac" && away.changedLid && macSleepDisabled()) out.push({ name: "away", level: "warn", detail: "away mode ended but sleep is still disabled (pmset disablesleep 1)", fix: "clusty away off" });
+  else if (away) out.push({ name: "away", level: "warn", detail: `away mode is ${health}`, fix: "clusty away off" });
   return out;
 }
 

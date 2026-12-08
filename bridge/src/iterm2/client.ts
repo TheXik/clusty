@@ -1,9 +1,10 @@
 // High-level iTerm2 client: reconnects, keeps the tab tree, polls Claude status, runs tab/group ops.
+import { execFile } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { log } from "../log.ts";
 import type { SessionVar, TerminalBackend } from "../backend.ts";
 import { bufferToFrame, lineToAnsi } from "./ansi.ts";
-import { cleanLabel, type ScreenFrame, type Tree, type TreeGroup, type TreeSession, type TreeTab } from "../terminal/types.ts";
+import { cleanLabel, TerminalError, type ScreenFrame, type Tree, type TreeGroup, type TreeSession, type TreeTab } from "../terminal/types.ts";
 import { toSrgbHex } from "./color.ts";
 import { ITermConnection, type Msg } from "./connection.ts";
 
@@ -34,6 +35,21 @@ function sessionsOfNode(node: Msg, out: Msg[]): void {
 function parseJsonValue(v: string | undefined): unknown {
   if (v === undefined) return null;
   try { return JSON.parse(v); } catch { return null; }
+}
+
+/** iTerm2 keeps every tab group inside one window. A sentence for the phone, like the PTY store's. */
+const OTHER_WINDOW = "That group is in another iTerm2 window. iTerm2 keeps a group inside one window, so move the tab into that window first.";
+const OTHER_WINDOW_NEST = "That group is in another iTerm2 window. iTerm2 keeps groups inside one window, so one can't go inside the other.";
+
+/** AppleScript that selects the iTerm2 window, tab and session on `tty` and makes it key, or null for a bad tty. */
+export function itermSelectScript(tty: string): string[] | null {
+  if (!/^\/dev\/ttys\d+$/.test(tty)) return null;
+  return [
+    'tell application id "com.googlecode.iterm2"',
+    "repeat with w in windows", "repeat with t in tabs of w", "repeat with s in sessions of t",
+    `if tty of s is "${tty}" then`, "select w", "select t", "select s", "activate", 'return "ok"', "end if",
+    "end repeat", "end repeat", "end repeat", "end tell", 'return "none"',
+  ];
 }
 
 export class ITerm extends EventEmitter implements TerminalBackend {
@@ -377,7 +393,7 @@ export class ITerm extends EventEmitter implements TerminalBackend {
     if (groupId) {
       const g = this.findGroup(groupId);
       if (!g) throw new Error("unknown group");
-      if (g.windowId !== tab.windowId) throw new Error("group is in another window");
+      if (g.windowId !== tab.windowId) throw new TerminalError("E_UNSUPPORTED", OTHER_WINDOW);
       await this.invoke(`iterm2.add_tab_to_group(tab_id: ${istr(tabId)}, group_id: ${istr(groupId)})`, { method: { receiver: tab.windowId } });
     } else if (groupId === null && tab.groupId) {
       await this.invoke(`iterm2.remove_tab_from_group(tab_id: ${istr(tabId)})`, { method: { receiver: tab.windowId } });
@@ -406,9 +422,24 @@ export class ITerm extends EventEmitter implements TerminalBackend {
   }
 
   async focusTab(tabId: string): Promise<void> {
-    const r = await this.call("activate_request", { tab_id: tabId, select_tab: true, order_window_front: true });
+    // activate_app: without it iTerm2 only reorders its windows, so with another app in front
+    // nothing visible happens on the computer.
+    const r = await this.call("activate_request", { tab_id: tabId, select_tab: true, order_window_front: true, activate_app: { ignoring_other_apps: true } });
     if (r.status && r.status !== "OK") throw new Error(`focus: ${r.status}`);
+    // The API orders the window front but leaves the previous window key, so typing on the Mac would
+    // still go to the other window. AppleScript `select` makes it key (found by the session's tty).
+    // Best effort: without Automation permission the window is at least in front.
+    const sid = this.findTab(tabId)?.sessions[0]?.id;
+    if (!sid) return;
+    const tty = String((await this.sessionVars(sid, ["tty"]).catch(() => [null]))[0] ?? "");
+    const script = itermSelectScript(tty);
+    if (script) await this.osascript(script).catch(() => "");
   }
+
+  /** Runs AppleScript lines (tests swap it). */
+  osascript: (lines: string[]) => Promise<string> = (lines) => new Promise((resolve) => {
+    execFile("/usr/bin/osascript", lines.flatMap((l) => ["-e", l]), { timeout: 3000 }, (_e, out) => resolve(String(out ?? "")));
+  });
 
   // ---------- groups ----------
   /** Groups need at least one member. Without tabIds a new background tab is created for it. */
@@ -423,14 +454,14 @@ export class ITerm extends EventEmitter implements TerminalBackend {
       const tabs = ids.map((id) => this.findTab(id));
       if (tabs.some((t) => !t)) throw new Error("unknown tab");
       windowId = tabs[0]!.windowId;
-      if (tabs.some((t) => t!.windowId !== windowId)) throw new Error("tabs are in different windows");
+      if (tabs.some((t) => t!.windowId !== windowId)) throw new TerminalError("E_UNSUPPORTED", "These tabs are in different iTerm2 windows. iTerm2 keeps a group inside one window.");
     }
     let parent = "";
     if (parentId) {
       const p = this.findGroup(parentId);
       if (!p) throw new Error("unknown group");
-      if (p.parentId) throw new Error("groups nest one level deep");
-      if (p.windowId !== windowId) throw new Error("group is in another window");
+      if (p.parentId) throw new TerminalError("E_UNSUPPORTED", "Groups nest only one level deep.");
+      if (p.windowId !== windowId) throw new TerminalError("E_UNSUPPORTED", OTHER_WINDOW_NEST);
       parent = `, parent_group_id: ${istr(parentId)}`;
     }
     const inv = `iterm2.create_tab_group(tab_ids: [${ids.map(istr).join(", ")}], name: ${istr(cleanLabel(name))}, color: ${istr(color)}${parent})`;
@@ -456,16 +487,16 @@ export class ITerm extends EventEmitter implements TerminalBackend {
 
   /** Nests a group in a top-level group of the same window, or makes it top-level (parentId null). */
   async setGroupParent(groupId: string, parentId: string | null): Promise<void> {
-    if (!this.nestedGroups) throw new Error("this iTerm2 cannot nest groups, update it");
+    if (!this.nestedGroups) throw new TerminalError("E_UNSUPPORTED", "This iTerm2 can't nest groups. Updating iTerm2 fixes that.");
     const g = this.findGroup(groupId);
     if (!g) throw new Error("unknown group");
     if (parentId) {
       const p = this.findGroup(parentId);
       if (!p) throw new Error("unknown group");
-      if (p.id === g.id) throw new Error("a group cannot hold itself");
-      if (p.parentId) throw new Error("groups nest one level deep");
-      if (p.windowId !== g.windowId) throw new Error("group is in another window");
-      if (this.tree.groups.some((x) => x.parentId === g.id)) throw new Error("a group with sub-groups cannot be nested");
+      if (p.id === g.id) throw new TerminalError("E_UNSUPPORTED", "A group can't hold itself.");
+      if (p.parentId) throw new TerminalError("E_UNSUPPORTED", "Groups nest only one level deep.");
+      if (p.windowId !== g.windowId) throw new TerminalError("E_UNSUPPORTED", OTHER_WINDOW_NEST);
+      if (this.tree.groups.some((x) => x.parentId === g.id)) throw new TerminalError("E_UNSUPPORTED", "A group that holds other groups can't be nested.");
     }
     await this.invoke(`iterm2.set_tab_group_parent(group_id: ${istr(groupId)}, parent_group_id: ${istr(parentId ?? "")})`);
     await this.relist();

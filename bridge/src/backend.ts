@@ -1,8 +1,9 @@
 // The terminal backend seam: everything the server, frame streamer, provenance and Yap Lord's
 // adapter need from a terminal host. ITerm (macOS, iTerm2 API) and TmuxBackend (Linux) implement
-// all of it. A TerminalSource is the smaller core a source must have (the Clusty PTY holders have
-// no groups, no nesting and no tab moves): CompositeBackend (terminal/composite.ts) merges several
-// sources into one TerminalBackend and answers the missing capabilities with a clear error.
+// all of it. A TerminalSource is the smaller core a source must have: CompositeBackend
+// (terminal/composite.ts) merges several sources into one TerminalBackend and answers a missing
+// capability with a clear error. The Clusty PTY holders (pty/backend.ts) keep their groups in the
+// bridge's own store, so every source has groups now.
 import type { EventEmitter } from "node:events";
 import type { ScreenFrame, Tree, TreeGroup, TreeSession, TreeTab } from "./terminal/types.ts";
 
@@ -64,6 +65,8 @@ export interface TerminalSource extends EventEmitter {
   setGroupParent?(groupId: string, parentId: string | null): Promise<void>;
   /** Tabs whose group name a program can set. null = unknown = all. Absent = none (no groups). */
   programNamedTabs?(): Promise<Set<string> | null>;
+  /** The terminal a tab lives in, for people ("Ghostty"). Absent or null = the source's own name. */
+  terminalLabel?(tabId: string): string | null;
 }
 
 /** The full surface the server consumes: a source with every capability (the composite answers them). */

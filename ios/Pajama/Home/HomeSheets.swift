@@ -1,5 +1,18 @@
 import SwiftUI
 
+extension View {
+    /// A sheet's own alert for a request that failed while it stayed open.
+    func failureAlert(_ failure: Binding<AppAlert?>) -> some View {
+        alert(failure.wrappedValue?.title ?? AppAlert.defaultTitle,
+              isPresented: Binding(get: { failure.wrappedValue != nil }, set: { if !$0 { failure.wrappedValue = nil } }),
+              presenting: failure.wrappedValue) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { f in
+            Text(f.message)
+        }
+    }
+}
+
 // MARK: - Move to group
 
 struct MoveToGroupSheet: View {
@@ -7,14 +20,25 @@ struct MoveToGroupSheet: View {
     @Environment(\.dismiss) private var dismiss
     var tab: TermTab
     @State private var newGroup = false
+    @State private var busy = false
+    @State private var failure: AppAlert?
+
+    /// Only groups in the tab's own terminal: a tab never moves from iTerm2 to Ghostty or back.
+    private var targets: [TabGroup] { GroupRules.moveTargets(for: tab, in: model.tree.groups) }
 
     var body: some View {
         NavigationStack {
             List {
-                ForEach(model.tree.groups) { g in
-                    choice(name: g.name, color: Color(hex: g.color), selected: tab.groupId == g.id) { move(to: g.id) }
+                Section {
+                    ForEach(targets) { g in
+                        choice(name: g.name, color: Color(hex: g.color), selected: tab.groupId == g.id, id: g.id) { move(to: g.id) }
+                    }
+                    choice(name: "No group", color: Theme.dim, selected: tab.groupId == nil, id: "none") { move(to: nil) }
+                } footer: {
+                    if targets.count < model.tree.groups.count {
+                        Text("Groups in other terminals are not listed. A tab stays in the terminal it runs in.")
+                    }
                 }
-                choice(name: "No group", color: Theme.dim, selected: tab.groupId == nil) { move(to: nil) }
                 Section {
                     Button { newGroup = true } label: {
                         Label("New group with this tab", systemImage: "folder.badge.plus").foregroundStyle(Theme.moon)
@@ -22,6 +46,8 @@ struct MoveToGroupSheet: View {
                     .listRowBackground(Theme.surface)
                 }
             }
+            .disabled(busy)
+            .failureAlert($failure)
             .sheet(isPresented: $newGroup, onDismiss: { dismiss() }) { GroupEditorSheet(mode: .create, tabIds: [tab.id]) }
             .scrollContentBackground(.hidden)
             .background(Theme.bg)
@@ -32,7 +58,7 @@ struct MoveToGroupSheet: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func choice(name: String, color: Color, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func choice(name: String, color: Color, selected: Bool, id: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Circle().fill(color).frame(width: 12, height: 12)
@@ -42,11 +68,17 @@ struct MoveToGroupSheet: View {
             }
         }
         .listRowBackground(Theme.surface)
+        .accessibilityIdentifier("move-target-\(id)")
     }
 
+    /// Closes once the bridge moved it. A refusal stays here as an alert, so it is never lost behind the sheet.
     private func move(to groupId: String?) {
-        Task { await model.perform(.tabMove(tabId: tab.id, groupId: groupId, index: nil)) }
-        dismiss()
+        busy = true
+        Task {
+            failure = await model.attempt(.tabMove(tabId: tab.id, groupId: groupId, index: nil))
+            busy = false
+            if failure == nil { dismiss() }
+        }
     }
 }
 
@@ -80,11 +112,13 @@ struct GroupEditorSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     var mode: GroupSheet
-    /// Tabs to put in a new group. iTerm2 can't hold an empty group, so without these the bridge opens a tab for it.
+    /// Tabs to put in a new group. A terminal that can't hold an empty group (iTerm2) gets a fresh tab without these.
     var tabIds: [String]? = nil
     @State private var name = ""
     @State private var color = Theme.groupPalette[6].hex
     @FocusState private var focused: Bool
+    @State private var busy = false
+    @State private var failure: AppAlert?
 
     var body: some View {
         NavigationStack {
@@ -110,11 +144,13 @@ struct GroupEditorSheet: View {
                     Text("Preview")
                 } footer: {
                     if isCreate && tabIds == nil {
-                        Text("iTerm2 groups can't be empty, so your Mac opens a fresh tab in it.")
+                        Text("Some terminals can't keep an empty group. Then \(model.machineName) opens a fresh tab in it.")
                     }
                 }
                 .listRowBackground(Color.clear)
             }
+            .disabled(busy)
+            .failureAlert($failure)
             .scrollContentBackground(.hidden)
             .background(Theme.bg)
             .navigationTitle(isCreate ? "New group" : "Edit group")
@@ -123,7 +159,7 @@ struct GroupEditorSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(isCreate ? "Create" : "Save", action: save)
-                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
             .onAppear {
@@ -148,18 +184,25 @@ struct GroupEditorSheet: View {
 
     private var isCreate: Bool { if case .create = mode { true } else { false } }
 
+    /// Closes once the bridge did it. A refusal stays in this sheet as an alert, never lost behind it.
     private func save() {
         let n = name.trimmingCharacters(in: .whitespaces)
-        Task {
-            switch mode {
-            case .create:
-                await model.perform(.groupCreate(name: n, color: color, tabIds: tabIds))
-            case let .edit(g):
-                if n != g.name { await model.perform(.groupRename(groupId: g.id, name: n)) }
-                if color != g.color { await model.perform(.groupColor(groupId: g.id, color: color)) }
-            }
+        var requests: [ClientRequest] = []
+        switch mode {
+        case .create:
+            requests = [.groupCreate(name: n, color: color, tabIds: tabIds)]
+        case let .edit(g):
+            if n != g.name { requests.append(.groupRename(groupId: g.id, name: n)) }
+            if color != g.color { requests.append(.groupColor(groupId: g.id, color: color)) }
         }
-        dismiss()
+        busy = true
+        Task {
+            for r in requests {
+                if let f = await model.attempt(r) { failure = f; busy = false; return }
+            }
+            busy = false
+            dismiss()
+        }
     }
 }
 
@@ -175,6 +218,7 @@ struct NewTabSheet: View {
     @State private var agent: String? = AgentProvider.claude
     @State private var command = ""
     @State private var creating = false
+    @State private var failure: AppAlert?
     /// The account for the new tab's agent (ROUND3, ROUND8 B). Preselected with the last one used on this machine.
     @State private var account: String?
 
@@ -234,7 +278,7 @@ struct NewTabSheet: View {
                     .tint(Theme.moon)
                     .accessibilityIdentifier("newtab-agent")
                 } footer: {
-                    if withAgent { Text("Your Mac starts \(agentName) in the new tab.") }
+                    if withAgent { Text("\(model.machineName) starts \(agentName) in the new tab.") }
                 }
                 .listRowBackground(Theme.surface)
 
@@ -265,6 +309,8 @@ struct NewTabSheet: View {
 
                 if !withAgent { commandSection }
             }
+            .disabled(creating)
+            .failureAlert($failure)
             .scrollContentBackground(.hidden)
             .background(Theme.bg)
             .navigationTitle("New tab")
@@ -272,7 +318,7 @@ struct NewTabSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Create", action: create).disabled(creating)
+                    if creating { ProgressView() } else { Button("Create", action: create) }
                 }
             }
             .onAppear {
@@ -336,15 +382,16 @@ struct NewTabSheet: View {
         let dir = cwd.trimmingCharacters(in: .whitespaces)
         let cmd = command.trimmingCharacters(in: .whitespaces)
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        // The tab opens as soon as the tree shows it, Claude boots in it meanwhile. Errors go to the
-        // app-wide alert, so the sheet can go now.
-        let model = model
+        // Closes once the bridge answered, like Move and the group editor. A refusal stays in this sheet
+        // as an alert, never lost behind it. The tab opens as soon as the tree shows it.
         Task {
+            var failed: AppAlert?
             await model.createTab(groupId: groupId, cwd: dir.isEmpty ? nil : dir,
                                   command: withAgent || cmd.isEmpty ? nil : cmd, claude: isClaude,
-                                  account: pickedAccount, provider: agent)
+                                  account: pickedAccount, provider: agent, failed: { failed = $0 })
+            creating = false
+            if let failed { failure = failed } else { dismiss() }
         }
-        dismiss()
     }
 
     /// The account the sheet preselects for `agent`: Claude's last one, else the provider's last one.

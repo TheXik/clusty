@@ -18,7 +18,7 @@ nonisolated enum ConnectionState: Equatable, Sendable {
         case .connecting(_, let a): a > 1 ? "Reconnecting…" : "Connecting…"
         case .authenticating: "Signing in…"
         case .online: "Online"
-        case .offline: "Mac offline"
+        case .offline: "Offline"
         case .rejected: "Not paired"
         }
     }
@@ -48,7 +48,7 @@ enum BridgeError: LocalizedError {
         case let .server(m), let .serverCode(m, _): m
         case .closed: "Connection closed."
         case .badResponse: "Unexpected answer from the bridge."
-        case .pinMismatch: "The Mac's certificate does not match the one you paired with."
+        case .pinMismatch: "This computer's certificate does not match the one you paired with."
         case .unavailableOverRelay: "This needs a direct connection over Tailscale. It is not available through the relay yet."
         }
     }
@@ -308,7 +308,7 @@ final class BridgeClient: BridgeService {
                 var wait = isRelay ? RelayMode.backoff(attempt: attempt) : Reconnect.backoff(attempt: attempt)
                 // Stay under the bridge's limit of 5 failed auths per minute.
                 if authFailed || code == 4429 { wait = max(wait, 15) }
-                state = .offline(reason: Self.describe(error, relay: isRelay), retryIn: wait)
+                state = .offline(reason: Self.describe(error, relay: isRelay, machine: paired.displayName), retryIn: wait)
                 try? await Task.sleep(for: .seconds(wait))
             }
         }
@@ -323,7 +323,7 @@ final class BridgeClient: BridgeService {
         start()
     }
 
-    private static func describe(_ error: Error, relay: Bool) -> String {
+    private static func describe(_ error: Error, relay: Bool, machine: String) -> String {
         let ns = error as NSError
         if relay, ns.domain == NSURLErrorDomain {
             switch ns.code {
@@ -337,7 +337,7 @@ final class BridgeClient: BridgeService {
             switch ns.code {
             case NSURLErrorCancelled, NSURLErrorServerCertificateUntrusted: return "Certificate mismatch or connection cancelled."
             case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: return "Can't reach your computer. Both devices need to be on the same Tailscale network."
-            case NSURLErrorTimedOut: return "Your Mac did not answer."
+            case NSURLErrorTimedOut: return "\(machine) did not answer."
             case NSURLErrorNotConnectedToInternet: return "No network."
             case NSURLErrorCannotConnectToHost: return "Check that it is awake and the bridge is running."
             default: break

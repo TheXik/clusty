@@ -39,6 +39,7 @@ final class NotificationService: UNNotificationServiceExtension {
     static func apply(_ p: RelayPushContent, to content: UNMutableNotificationContent) {
         content.title = String(p.title.prefix(200))
         content.body = String(p.body.prefix(1000))
+        if let s = p.subtitle, !s.isEmpty { content.subtitle = String(s.prefix(120)) }
         if let c = p.category, !c.isEmpty { content.categoryIdentifier = c }
         if let t = p.thread, !t.isEmpty { content.threadIdentifier = t }
         if p.quiet == true {

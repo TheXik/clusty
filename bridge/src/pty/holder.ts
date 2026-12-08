@@ -13,7 +13,8 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import type { Readable, Writable } from "node:stream";
-import { cleanSize, encode, encodeChunks, endpointFor, FrameDecoder, type HolderInfo, metaFor, parseJson, PROTOCOL_VERSION, ptyDir, T } from "./protocol.ts";
+import { cleanLabel } from "../terminal/types.ts";
+import { cleanSize, encode, encodeChunks, endpointFor, FrameDecoder, type HolderInfo, metaFor, parseJson, PROTOCOL_VERSION, ptyDir, T, TTY_RE } from "./protocol.ts";
 
 /** What the holder needs from a PTY implementation (node-pty now, ConPTY on Windows later). */
 export interface PtyChild {
@@ -51,7 +52,7 @@ export function bunPtyAvailable(): boolean {
 }
 
 /** The tty of a pid from the kernel (ps), "/dev/ttys004" or "/dev/pts/3", "" when unknown. */
-function ttyOfPid(pid: number): string {
+export function ttyOfPid(pid: number): string {
   try {
     const t = execFileSync("/bin/ps", ["-o", "tty=", "-p", String(pid)], { encoding: "utf8", timeout: 2000 }).trim();
     return /^(ttys\d+|pts\/\d+)$/.test(t) ? `/dev/${t}` : "";
@@ -143,12 +144,35 @@ export interface HolderOptions {
   /** Output kept for a client that connects later (the bridge after a restart, an attach). */
   ringBytes?: number;
   now?: () => number;
+  /** The group to join (`clusty run --group`, CLUSTY_GROUP). The bridge places the session. */
+  group?: string;
+  /**
+   * The outer terminal's tty (where `clusty run` was typed), for "show on computer". May be a
+   * promise: it is awaited after the agent is spawned, so finding it never delays the agent.
+   */
+  outerTty?: string | Promise<string>;
 }
 
 interface Client { sock: net.Socket; role: "bridge" | "attach" | null; size: { cols: number; rows: number } | null; activeAt: number }
 
 const MAX_CLIENT_BACKLOG = 8 * 1024 * 1024;
 const KILL_GRACE_MS = 3000;
+
+/**
+ * The outer terminal's TERM_PROGRAM, or for the Linux terminals that set none (GNOME Terminal,
+ * Konsole, Windows Terminal around WSL2, and kitty or Alacritty with a plain TERM) a name from the markers they do set.
+ * The bridge turns it into the terminal's name in tab details and error sentences.
+ */
+export function termProgramOf(env: NodeJS.ProcessEnv): string {
+  if (env.TERM_PROGRAM) return String(env.TERM_PROGRAM);
+  if (env.KONSOLE_VERSION) return "konsole";
+  if (env.GNOME_TERMINAL_SCREEN || env.GNOME_TERMINAL_SERVICE) return "gnome-terminal";
+  if (env.KITTY_WINDOW_ID) return "kitty";
+  if (env.ALACRITTY_WINDOW_ID || env.ALACRITTY_SOCKET) return "Alacritty";
+  if (env.WEZTERM_PANE) return "WezTerm";
+  if (env.WT_SESSION) return "windows-terminal";
+  return "";
+}
 
 export function newHolderId(): string {
   return crypto.randomBytes(8).toString("hex");
@@ -219,10 +243,17 @@ export class Holder {
       });
       o.local.output.on("drain", () => this.child?.resume?.());
     }
+    const startedAt = this.now();
+    // The outer terminal's identity, so the bridge can raise its window. A detached holder has none.
+    const outerTty = o.detached ? "" : String(await Promise.resolve(o.outerTty ?? "").catch(() => ""));
+    const envStr = (k: string, max: number) => (o.detached ? "" : String(o.env[k] ?? "").replace(/[^A-Za-z0-9._+-]/g, "").slice(0, max));
     this.info = {
       v: PROTOCOL_VERSION, id: this.id, holderPid: process.pid, childPid: child.pid, agent: o.argv[0], argv: o.argv.slice(0, 64).map((a) => a.slice(0, 512)),
-      cwd: o.cwd, cols: this.size.cols, rows: this.size.rows, detached: o.detached, startedAt: this.now(), tty: child.ttyPath, termProgram: String(o.env.TERM_PROGRAM ?? "").slice(0, 64),
+      cwd: o.cwd, cols: this.size.cols, rows: this.size.rows, detached: o.detached, startedAt, tty: child.ttyPath, termProgram: termProgramOf(o.env).slice(0, 64),
+      bundleId: envStr("__CFBundleIdentifier", 128), term: envStr("TERM", 64), outerTty: TTY_RE.test(outerTty) ? outerTty : "",
+      group: o.group ? cleanLabel(o.group, 100) : "", caps: ["title"],
     };
+    if (this.exited) return; // gone while the tty was looked up: nothing to serve
     try {
       await this.listen();
     } catch (e) {
@@ -315,7 +346,20 @@ export class Holder {
       if (s && c.role === "attach") { c.size = s; c.activeAt = this.now(); this.applySize(); }
     } else if (type === T.KILL) {
       this.kill();
+    } else if (type === T.TITLE) {
+      this.setOuterTitle(parseJson<{ title?: unknown }>(payload)?.title);
     }
+  }
+
+  /**
+   * Sets the outer terminal's title (OSC 2) from a client (the phone renamed the tab). Written to
+   * the outer terminal only, never to the agent. A detached holder has no outer terminal.
+   */
+  private setOuterTitle(v: unknown): void {
+    const out = this.opts.local?.output;
+    if (!out || this.exited || typeof v !== "string") return;
+    const title = cleanLabel(v, 200);
+    out.write(`\x1b]2;${title}\x07`);
   }
 
   /** The most recently active sized client (the outer terminal counts as one) sets the PTY size. */

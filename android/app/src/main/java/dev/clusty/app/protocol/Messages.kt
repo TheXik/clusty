@@ -1,6 +1,7 @@
 package dev.clusty.app.protocol
 
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -32,6 +33,15 @@ sealed class ClientRequest(val type: String) {
     data class TabClose(val tabId: String) : ClientRequest("tab.close")
     data class TabRename(val tabId: String, val title: String) : ClientRequest("tab.rename")
     data class TabFocus(val tabId: String) : ClientRequest("tab.focus")
+    /** `groupId` null = ungroup, sent as an explicit JSON null like iOS. */
+    data class TabMove(val tabId: String, val groupId: String?) : ClientRequest("tab.move")
+    /** Without `tabIds` an iTerm2 bridge opens a fresh tab for the group (iTerm2 can't hold an empty one). */
+    data class GroupCreate(val name: String, val color: String, val tabIds: List<String>? = null) : ClientRequest("group.create")
+    data class GroupRename(val groupId: String, val name: String) : ClientRequest("group.rename")
+    data class GroupColor(val groupId: String, val color: String) : ClientRequest("group.color")
+    data class GroupDelete(val groupId: String) : ClientRequest("group.delete")
+    /** Nest in a top-level group, or `parentId` null = make top-level (an explicit JSON null). */
+    data class GroupParent(val groupId: String, val parentId: String?) : ClientRequest("group.parent")
     data class AgentApprove(val approvalId: String, val allow: Boolean, val sig: String, val key: String) : ClientRequest("agent.approve")
     data object TokenRefresh : ClientRequest("token.refresh")
     data object Ping : ClientRequest("ping")
@@ -56,6 +66,16 @@ sealed class ClientRequest(val type: String) {
         is TabClose -> mapOf("tabId" to s(tabId))
         is TabRename -> mapOf("tabId" to s(tabId), "title" to s(title))
         is TabFocus -> mapOf("tabId" to s(tabId))
+        is TabMove -> mapOf("tabId" to s(tabId), "groupId" to (groupId?.let(::s) ?: JsonNull))
+        is GroupCreate -> buildMap {
+            put("name", s(name))
+            put("color", s(color))
+            tabIds?.takeIf { it.isNotEmpty() }?.let { ids -> put("tabIds", JsonArray(ids.map(::s))) }
+        }
+        is GroupRename -> mapOf("groupId" to s(groupId), "name" to s(name))
+        is GroupColor -> mapOf("groupId" to s(groupId), "color" to s(color))
+        is GroupDelete -> mapOf("groupId" to s(groupId))
+        is GroupParent -> mapOf("groupId" to s(groupId), "parentId" to (parentId?.let(::s) ?: JsonNull))
         is AgentApprove -> mapOf("approvalId" to s(approvalId), "allow" to JsonPrimitive(allow), "sig" to s(sig), "key" to s(key))
     }
 
@@ -115,7 +135,7 @@ sealed interface ServerEvent {
                 "ok" -> Ok(id, obj)
                 "err" -> {
                     val e = runCatching { WireJson.decodeFromJsonElement(ErrReply.serializer(), obj) }.getOrNull()
-                    Err(id, e?.text ?: "Error", e?.code)
+                    Err(id, e?.text ?: FriendlyErrors.forCode(null), e?.code)
                 }
                 else -> Unknown(t)
             }

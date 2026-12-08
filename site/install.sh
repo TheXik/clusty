@@ -111,9 +111,9 @@ say "Installed $dir/clusty ($version)."
 if [ "$os" = linux ] && [ -z "${CLUSTY_NO_UNITS:-}" ]; then
   units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
   mkdir -p "$units"
-  # The tarball's unit runs %h/.local/bin/clusty. Point it at the chosen folder.
+  # The tarball's units run clusty from %h/.local/bin or PATH. Point them at the chosen folder.
   sed "s|^ExecStart=.*|ExecStart=$dir/clusty serve|" "$src/clusty.service" > "$units/clusty.service"
-  cp "$src/clusty-tmux.service" "$units/clusty-tmux.service"
+  sed "s|^ExecStart=.*|ExecStart=$dir/clusty tmux-server|" "$src/clusty-tmux.service" > "$units/clusty-tmux.service"
   say "Wrote the systemd user units to $units (not started)."
   if command -v systemctl >/dev/null 2>&1; then systemctl --user daemon-reload 2>/dev/null || true; fi
 fi
@@ -147,25 +147,12 @@ case ":$PATH:" in
     else
       say "  echo 'export PATH=\"$shown:\$PATH\"' >> ~/$rc"
     fi
-    say "Until then the commands below use the full path."
+    say "Until then the command below uses the full path."
     say ""
     ;;
 esac
-wsl=""
-if [ "$os" = linux ] && grep -qi microsoft /proc/version 2>/dev/null; then wsl=1; fi
-say "Next steps:"
-step() { if [ -n "${2:-}" ]; then printf '  %-34s %s\n' "$1" "$2"; else printf '  %s\n' "$1"; fi; }
-if [ "$os" = linux ]; then
-  command -v tmux >/dev/null 2>&1 || step "sudo apt install tmux" "(the Linux bridge shows your tmux sessions)"
-  step "systemctl --user enable --now clusty-tmux.service clusty.service"
-  step "loginctl enable-linger \"\$USER\"" "(keeps it running after you log out)"
-  if [ -n "$wsl" ]; then
-    step "WSL without systemd: run 'tmux -L pajama new-session -d -s main' and keep '$clusty serve' open instead"
-  fi
-  step "tmux -L pajama attach" "(work here: these windows show up in the app)"
-  step "$clusty shims install" "(or: agents you start in any new tab show up)"
-else
-  step "$clusty serve" "(keep it running, or: $clusty install, to start it at login)"
-fi
-step "$clusty pair" "(in a second terminal, scan the QR with the Clusty app)"
-step "$clusty doctor" "(if something does not work)"
+# One command does the rest: terminal mode, shims, hooks, start at login, pairing. It asks before
+# each change and is safe to run again. The manual steps stay on the install page.
+say "Next step:"
+printf '  %-30s %s\n' "$clusty setup" "(sets up your terminal, starts Clusty and shows the pairing QR)"
+say "Prefer to do it by hand? https://clusty.lukashellesch.com/install/#manual"

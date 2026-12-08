@@ -58,7 +58,7 @@ nonisolated enum ClaudeShortcutRefusal: Error, Equatable, Sendable {
         case .machine(let v): WatchMachineGate.text(v)
         case .badRequest: "Update Clusty on your watch. Nothing was sent."
         case .unknownOp: "Update Clusty on your iPhone. Nothing was sent."
-        case .offline: "Your Mac is offline. Nothing was sent."
+        case .offline: "Your computer is offline. Nothing was sent."
         case .tabGone: "That tab is gone. Nothing was sent."
         case .stale: "That tab changed. Look again. Nothing was sent."
         case .notClaude: "Claude isn't running there. Nothing was sent."

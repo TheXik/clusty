@@ -41,6 +41,7 @@ const ASSET_FILES = [
   "bridge/src/hooks/opencode-plugin.js",
   "bridge/src/usage/statusline.mjs",
   "bridge/src/takeover/native-host.mjs",
+  "bridge/src/tmux/pajama.conf",
   "chrome/clusty-takeover/manifest.json",
   "chrome/clusty-takeover/background.js",
   "chrome/clusty-takeover/policy.js",

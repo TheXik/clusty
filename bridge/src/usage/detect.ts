@@ -84,6 +84,8 @@ export async function configDirOf(pid: number, o: { exec?: ExecFn; platform?: No
   // ROUND8 B: the same read for CODEX_HOME. Only an env var name from the bridge, never a client.
   const name = o.name && /^[A-Z_]{1,32}$/.test(o.name) ? o.name : "CLAUDE_CONFIG_DIR";
   if ((o.platform ?? process.platform) === "linux") {
+    // init is never an agent. In a container it runs as the user (macOS: launchd is root's anyway).
+    if (!Number.isInteger(pid) || pid <= 1) return null;
     try {
       const status = fs.readFileSync(`/proc/${pid}/status`, "utf8");
       if (Number(/^Uid:\s+(\d+)/m.exec(status)?.[1]) !== uid) return null;

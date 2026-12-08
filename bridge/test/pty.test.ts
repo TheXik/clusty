@@ -131,7 +131,7 @@ test("phone tab: a detached holder outlives the bridge, attach takes the size, c
   await until(async () => (await b1.freshScreenText(r.sessionId)).includes("READY 120x40"), "detached child up at the default size");
   await b1.sendText(r.sessionId, "abc");
   await until(async () => (await b1.freshScreenText(r.sessionId)).includes("IN 616263"), "input echoed");
-  await assert.rejects(b1.createTab({ groupId: "g1" }), /no groups/);
+  await assert.rejects(b1.createTab({ groupId: "g1" }), { code: "E_NOT_FOUND" });
 
   // Bridge restart: the holder never notices, a new bridge rebuilds the screen from the replay.
   b1.stop();
@@ -179,6 +179,11 @@ test("shims in a real bash: wrap on a terminal, fall through when not a tty, alr
   assert.match(await runIn("claude a", { ITERM_SESSION_ID: "w0t0p0:X" }), /REAL a/, "iTerm2 is read natively");
   assert.match(await runIn("claude a", { ITERM_SESSION_ID: "w0t0p0:X", CLUSTY_WRAP_ITERM: "1" }), /WRAPPED/);
   assert.match(await runIn("claude a", { TMUX: "/tmp/tmux-501/pajama,123,0" }), /REAL a/, "the bridge's own tmux");
+  // tmux or pty mode: the bridge reads no iTerm2, so an agent in an iTerm2 tab is wrapped.
+  fs.writeFileSync(rc, renderBlock("bash", fakeClusty, "pajama", false));
+  assert.match(await runIn("claude a", { ITERM_SESSION_ID: "w0t0p0:X" }), /WRAPPED run -- claude a/, "iTerm2 tab in tmux mode");
+  assert.match(await runIn("claude a", { TMUX: "/tmp/tmux-501/pajama,123,0" }), /REAL a/, "the bridge's own tmux still runs it directly");
+  fs.writeFileSync(rc, renderBlock("bash", fakeClusty));
   fs.rmSync(fakeClusty);
   assert.match(await runIn("claude a"), /REAL a/, "no launcher, no wrapper");
   // The real launcher with no node on PATH still starts the agent.

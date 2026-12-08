@@ -79,6 +79,8 @@ struct HomeView: View {
     @State private var groupSheet: GroupSheet?
     @State private var newTab: NewTabTarget?
     @State private var showSettings = false
+    /// `-screen move|move-error` ran (mock only).
+    @State private var launchTreeDone = false
     /// The machine this screen shows right now: a pushed screen keeps it even if the selection changes.
     private var slotHere: String { model.current?.slot ?? "" }
 
@@ -117,6 +119,7 @@ struct HomeView: View {
             }
         }
         .onAppear(perform: applyLaunchScreen)
+        .task(id: model.hasSnapshot) { if model.hasSnapshot { applyLaunchTreeScreen() } }
         .task {
             guard !model.isMock, !notifyPrimerDone else { return }
             notifyNotAsked = await ApprovalNotifier.notAskedYet()
@@ -212,7 +215,8 @@ struct HomeView: View {
             nav.claudesPath.append(.terminal(slot: slotHere, tabId: tab.id))
         } label: {
             // This tab shows the selected machine only, so rows never repeat its name.
-            TabRow(tab: tab, groupColor: group.map { Color(hex: $0.color) } ?? Theme.dim, answer: pinned)
+            TabRow(tab: tab, groupColor: group.map { Color(hex: $0.color) } ?? Theme.dim, answer: pinned,
+                   terminal: TerminalSource.label(for: tab, in: model.tree.tabs))
         }
         .buttonStyle(.plain)
         .accessibilityHint(pinned ? "Opens the tab to answer Claude" : "")
@@ -231,7 +235,11 @@ struct HomeView: View {
         }
         .contextMenu {
             Button { nav.claudesPath.append(.terminal(slot: slotHere, tabId: tab.id)) } label: { Label("Open", systemImage: "terminal") }
-            Button { Task { await model.perform(.tabFocus(tabId: tab.id)) } } label: { Label("Show on \(model.machineName)", systemImage: "desktopcomputer") }
+            if tab.focusable {
+                Button { Task { await model.perform(.tabFocus(tabId: tab.id)) } } label: {
+                    Label("Show on \(model.machineName)", systemImage: model.machineSymbol(on: slotHere))
+                }
+            }
             Button {
                 renameText = tab.title
                 renaming = tab
@@ -292,9 +300,11 @@ struct HomeView: View {
         HStack(spacing: 10) {
             Image(systemName: "cloud.fill").foregroundStyle(Theme.moon)
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.connection.label).font(.subheadline.weight(.semibold))
                 if case let .offline(reason, _) = model.connection {
+                    Text("\(model.machineName) is offline").font(.subheadline.weight(.semibold))
                     Text(reason).font(.caption).foregroundStyle(Theme.dim)
+                } else {
+                    Text(model.connection.label).font(.subheadline.weight(.semibold))
                 }
             }
             Spacer()
@@ -326,6 +336,10 @@ struct HomeView: View {
             Text(filter == .all && search.isEmpty ? "No terminals open on \(model.machineName). Start an agent below." : "Not even in scrollback.")
                 .font(.subheadline).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
             if filter == .all && search.isEmpty {
+                // Agents in other terminals reach the bridge through the PTY holders that setup installs.
+                Text("Agents in Ghostty, Terminal or another terminal show up here after you run `clusty setup` on \(model.machineName).")
+                    .font(.footnote).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
+                    .accessibilityIdentifier("empty-setup-hint")
                 Button { newTab = NewTabTarget(groupId: nil) } label: { Label("Start an agent", systemImage: "plus") }
                     .buttonStyle(.glassProminent)
                     .tint(Theme.moon.opacity(0.9))
@@ -507,13 +521,11 @@ struct HomeView: View {
 
     // MARK: Data
 
-    /// Where a group can be nested: top-level groups of its window, never itself, and only when it has
-    /// no sub-groups of its own (one level deep). Empty when the machine cannot nest.
+    /// Where a group can be nested (GroupRules): top-level groups of its window and terminal, one level
+    /// deep. Empty when its terminal cannot nest.
     private func nestTargets(for section: HomeSection) -> [TabGroup] {
-        guard let g = section.group, model.current?.features.contains(BridgeFeature.groupsNest) == true else { return [] }
-        let groups = model.tree.groups
-        if groups.contains(where: { $0.parentId == g.id }) { return [] }
-        return groups.filter { $0.id != g.id && $0.id != g.parentId && $0.parentId == nil && $0.windowId == g.windowId }
+        guard let g = section.group else { return [] }
+        return GroupRules.nestTargets(for: g, in: model.tree.groups, features: model.features)
     }
 
     private var sections: [HomeSection] {
@@ -590,6 +602,21 @@ struct HomeView: View {
         default: break
         }
     }
+
+    /// `-screen move|move-error -tab <id>` once the first tree is here: Move to group for that tab, or a
+    /// move into another terminal's group that the bridge refuses (the friendly alert).
+    private func applyLaunchTreeScreen() {
+        guard model.isMock, !launchTreeDone, let id = LaunchOptions.tab, let tab = model.tab(id, on: slotHere) else { return }
+        launchTreeDone = true
+        switch LaunchOptions.screen {
+        case "move": moving = tab
+        case "move-error":
+            if let other = model.tree.groups.first(where: { !TerminalSource.same(tab.source, $0.source) }) {
+                Task { await model.perform(.tabMove(tabId: tab.id, groupId: other.id, index: nil)) }
+            }
+        default: break
+        }
+    }
 }
 
 // MARK: - Rows
@@ -640,6 +667,8 @@ struct TabRow: View {
     var machine: String? = nil
     /// Pinned on top because Claude waits: an Answer button instead of the status chip.
     var answer = false
+    /// The tab's terminal ("iTerm2", "Terminal") on a machine with tabs from more than one, else nil.
+    var terminal: String? = nil
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -685,6 +714,17 @@ struct TabRow: View {
                             .fixedSize()
                             .padding(.horizontal, 5).padding(.vertical, 2)
                             .background(Theme.surfaceHi, in: .capsule)
+                    }
+                    if let terminal {
+                        // Quiet: it only explains why a tab can't move into another terminal's group.
+                        Text(terminal)
+                            .font(Theme.mono(10, weight: .medium))
+                            .foregroundStyle(Theme.dim)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .padding(.horizontal, 5).padding(.vertical, 2)
+                            .background(Theme.surfaceHi, in: .capsule)
+                            .accessibilityLabel("in \(terminal)")
                     }
                     // ROUND8 B: the agent CLI and its model, always shown. Other programs keep their job name.
                     if let agent = tab.agentSession {

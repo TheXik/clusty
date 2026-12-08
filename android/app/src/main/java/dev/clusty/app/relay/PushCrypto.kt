@@ -10,6 +10,8 @@ import kotlinx.serialization.json.Json
 data class PushContent(
     val title: String,
     val body: String,
+    /** The label's second line (project and branch), docs/attention.md. */
+    val subtitle: String? = null,
     /** Opaque ids for deep links, e.g. sessionId, tabId, machineId. */
     val ids: Map<String, String>? = null,
     val category: String? = null,

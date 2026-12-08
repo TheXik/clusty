@@ -53,6 +53,7 @@ object Notifier {
             .setSmallIcon(R.drawable.ic_stat_clusty)
             .setContentTitle(title)
             .setContentText(body)
+            .setSubText((push as? DecryptedPush.Opened)?.content?.subtitle)
             .setAutoCancel(true)
             .setContentIntent(pi)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)

@@ -7,6 +7,10 @@
 // Facts the tiers depend on come from the kernel, not from the holder: the foreground process of
 // the pty (ps tpgid of the holder's child), its name and cwd, and that the child's parent really is
 // the holder process (ps ppid), the same rules as tmux (PLAN.md, tmux mapping).
+//
+// Tab groups, moves, nesting and phone-set titles live in the bridge's own store (groups.ts), since
+// the outer terminals have no groups the bridge could read. "Show on computer" raises the outer
+// terminal app on macOS (and the exact Terminal.app or iTerm2 tab, found by its tty).
 import { execFile, spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
@@ -18,8 +22,9 @@ import type { CreateTabOpts, SessionVar, TerminalSource } from "../backend.ts";
 import { pajamaHome } from "../config.ts";
 import { selfArgv } from "../runtime.ts";
 import { statusFromScreen } from "../tmux/backend.ts";
-import { cleanLabel, type ScreenFrame, type Tree, type TreeSession, type TreeTab } from "../terminal/types.ts";
-import { encode, encodeChunks, endpointFor, FrameDecoder, type HolderInfo, isHolderId, parseJson, PROTOCOL_VERSION, ptyDir, T, cleanSize } from "./protocol.ts";
+import { cleanLabel, TerminalError, type ScreenFrame, type Tree, type TreeGroup, type TreeSession, type TreeTab } from "../terminal/types.ts";
+import { PtyGroupStore, ptyGroupsFile } from "./groups.ts";
+import { encode, encodeChunks, endpointFor, FrameDecoder, type HolderInfo, isHolderId, parseJson, PROTOCOL_VERSION, ptyDir, T, TTY_RE, cleanSize } from "./protocol.ts";
 import { newHolderId } from "./holder.ts";
 import { Screen } from "./screen.ts";
 
@@ -56,6 +61,57 @@ export const spawnDetachedHolder: DetachedSpawner = (id, cwd, argv, home) => {
   c.unref();
 };
 
+/** Bundle ids are put into AppleScript and argv: plain characters only. */
+const BUNDLE_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,127}$/;
+
+const APP_BY_BUNDLE: Record<string, string> = {
+  "com.apple.Terminal": "Terminal",
+  "com.googlecode.iterm2": "iTerm2",
+  "com.mitchellh.ghostty": "Ghostty",
+  "dev.warp.Warp-Stable": "Warp",
+  "dev.warp.Warp-Preview": "Warp",
+  "com.microsoft.VSCode": "VS Code",
+  "com.microsoft.VSCodeInsiders": "VS Code",
+  "com.todesktop.230313mzl4w4u92": "Cursor",
+  "net.kovidgoyal.kitty": "kitty",
+  "com.github.wez.wezterm": "WezTerm",
+  "org.alacritty": "Alacritty",
+};
+const APP_BY_TERM_PROGRAM: Record<string, string> = {
+  Apple_Terminal: "Terminal", "iTerm.app": "iTerm2", ghostty: "Ghostty", WarpTerminal: "Warp", vscode: "VS Code",
+  WezTerm: "WezTerm", tmux: "tmux", kitty: "kitty", Alacritty: "Alacritty",
+  "gnome-terminal": "GNOME Terminal", konsole: "Konsole", "windows-terminal": "Windows Terminal",
+};
+const APP_BY_TERM: Record<string, string> = { "xterm-ghostty": "Ghostty", "xterm-kitty": "kitty", alacritty: "Alacritty", "wezterm": "WezTerm" };
+
+/** A person's name for the terminal a holder runs in ("Ghostty", "Terminal"), or null. */
+export function outerTerminalName(i: Pick<HolderInfo, "termProgram" | "bundleId" | "term" | "detached">): string | null {
+  if (i.detached) return null;
+  return (i.bundleId && APP_BY_BUNDLE[i.bundleId]) || APP_BY_TERM_PROGRAM[i.termProgram] || (i.term && APP_BY_TERM[i.term]) || null;
+}
+
+/** AppleScript lines that select the tab (or iTerm2 session) on `tty` and bring it to the front, printing "ok". */
+export function selectTabScript(bundleId: string, tty: string): string[] | null {
+  if (!TTY_RE.test(tty) || !BUNDLE_RE.test(bundleId)) return null;
+  if (bundleId === "com.apple.Terminal") {
+    return [
+      `tell application id "${bundleId}"`,
+      "repeat with w in windows", "repeat with t in tabs of w",
+      `if tty of t is "${tty}" then`, "set selected of t to true", "set index of w to 1", "activate", "return \"ok\"", "end if",
+      "end repeat", "end repeat", "end tell", "return \"none\"",
+    ];
+  }
+  if (bundleId === "com.googlecode.iterm2") {
+    return [
+      `tell application id "${bundleId}"`,
+      "repeat with w in windows", "repeat with t in tabs of w", "repeat with s in sessions of t",
+      `if tty of s is "${tty}" then`, "select w", "select t", "select s", "activate", "return \"ok\"", "end if",
+      "end repeat", "end repeat", "end repeat", "end tell", "return \"none\"",
+    ];
+  }
+  return null;
+}
+
 /** Where a detached holder's stderr goes until its session is up. */
 export function holderErrPath(home: string, id: string): string { return path.join(ptyDir(home), `${id}.err`); }
 
@@ -64,7 +120,6 @@ interface PtySession {
   sock: net.Socket;
   info: HolderInfo | null;
   screen: Screen | null;
-  titleOverride: string | null;
   /** Kernel facts, refreshed on every relist. */
   fgPid: number | null;
   job: string | null;
@@ -92,6 +147,8 @@ export interface PtyBackendOptions {
   /** The shell a phone tab starts. Default $SHELL, else zsh on macOS and bash on Linux. */
   shell?: string;
   now?: () => number;
+  /** The group store file. Default <home>/pty-groups.json. */
+  groupsFile?: string;
 }
 
 /** `claude` or a bare version number (Claude Code's binary is named by its version). */
@@ -118,6 +175,10 @@ export class PtyBackend extends EventEmitter implements TerminalSource {
   private readonly exec: ExecFn;
   private readonly spawnDetached: DetachedSpawner;
   private readonly linux: boolean;
+  private readonly mac: boolean;
+  readonly groups: PtyGroupStore;
+  /** Groups nest one level deep, like iTerm2. */
+  readonly nestedGroups = true;
   private readonly shell: string;
   private readonly now: () => number;
   private sessions = new Map<string, PtySession>();
@@ -137,6 +198,8 @@ export class PtyBackend extends EventEmitter implements TerminalSource {
     this.exec = o.exec ?? run;
     this.spawnDetached = o.spawnDetached ?? spawnDetachedHolder;
     this.linux = (o.platform ?? process.platform) === "linux";
+    this.mac = (o.platform ?? process.platform) === "darwin";
+    this.groups = new PtyGroupStore(o.groupsFile ?? ptyGroupsFile(this.home));
     this.shell = o.shell ?? (process.env.SHELL && path.isAbsolute(process.env.SHELL) ? process.env.SHELL : process.platform === "darwin" ? "/bin/zsh" : "/bin/bash");
     this.now = o.now ?? Date.now;
   }
@@ -184,17 +247,22 @@ export class PtyBackend extends EventEmitter implements TerminalSource {
     if (this.stopped) return;
     let names: string[] = [];
     try { names = fs.readdirSync(this.dir); } catch { return; }
+    const alive = new Set<string>();
     for (const n of names) {
       const m = /^([0-9a-f]{16})\.sock$/.exec(n);
-      if (m && !this.sessions.has(m[1])) this.connect(m[1]);
+      if (!m) continue;
+      alive.add(m[1]);
+      if (!this.sessions.has(m[1])) this.connect(m[1]);
     }
+    // Group members whose holder is gone (its endpoint removed) leave the store. No endpoint at all prunes nothing.
+    try { if (this.groups.prune(alive)) this.publish(); } catch { /* store not writable: try again next scan */ }
   }
 
   private connect(id: string): void {
     let setReady!: () => void;
     const ready = new Promise<void>((r) => { setReady = r; });
     const sock = net.createConnection(endpointFor(id, this.home));
-    const s: PtySession = { id, sock, info: null, screen: null, titleOverride: null, fgPid: null, job: null, cwd: null, parentOk: false, outAt: 0, inAt: 0, ready, setReady, exited: false };
+    const s: PtySession = { id, sock, info: null, screen: null, fgPid: null, job: null, cwd: null, parentOk: false, outAt: 0, inAt: 0, ready, setReady, exited: false };
     this.sessions.set(id, s);
     const dec = new FrameDecoder((type, payload) => this.onFrame(s, type, payload));
     sock.on("connect", () => sock.write(encode(T.HELLO, { v: PROTOCOL_VERSION, role: "bridge" })));
@@ -233,9 +301,17 @@ export class PtyBackend extends EventEmitter implements TerminalSource {
       const i = parseJson<HolderInfo>(payload);
       const size = cleanSize(i);
       if (!i || i.id !== s.id || !size || !Number.isInteger(i.holderPid) || !Number.isInteger(i.childPid)) { s.sock.destroy(); return; }
-      s.info = { ...i, agent: cleanLabel(String(i.agent ?? ""), 200), cwd: typeof i.cwd === "string" ? i.cwd : "", tty: typeof i.tty === "string" && /^\/dev\/(ttys\d+|pts\/\d+)$/.test(i.tty) ? i.tty : "" };
+      const str = (v: unknown, re: RegExp) => (typeof v === "string" && re.test(v) ? v : "");
+      s.info = {
+        ...i, agent: cleanLabel(String(i.agent ?? ""), 200), cwd: typeof i.cwd === "string" ? i.cwd : "", tty: str(i.tty, TTY_RE),
+        termProgram: cleanLabel(String(i.termProgram ?? ""), 64), bundleId: str(i.bundleId, BUNDLE_RE), term: str(i.term, /^[A-Za-z0-9._+-]{1,64}$/),
+        outerTty: str(i.outerTty, TTY_RE), group: typeof i.group === "string" ? cleanLabel(i.group, 100) : "",
+        caps: Array.isArray(i.caps) ? i.caps.filter((c): c is string => typeof c === "string").slice(0, 16) : [],
+      };
       s.screen = new Screen(size.cols, size.rows);
       s.cwd = s.info.cwd || null;
+      // First sight of this holder: into the group it asked for, else the ungrouped tabs.
+      try { this.groups.place(s.id, s.info.group); } catch { /* store not writable: it shows ungrouped */ }
       s.setReady();
       void this.relist().catch(() => {});
       return;
@@ -336,19 +412,35 @@ export class PtyBackend extends EventEmitter implements TerminalSource {
     return m ? m[1] : null;
   }
 
+  /**
+   * The tree: tabs in the store's order (each top-level group's tabs, its sub-groups' tabs, then
+   * the ungrouped ones), groups that have a live tab (or a sub-group with one).
+   */
   private publish(): void {
-    const tabs: TreeTab[] = [...this.sessions.values()].filter((s) => s.info && s.screen)
-      .sort((a, b) => a.info!.startedAt - b.info!.startedAt)
-      .map((s, index) => {
-        const agent = path.basename(s.info!.agent);
-        const title = cleanLabel(s.screen!.title || agent);
-        const sess: TreeSession = {
-          id: s.id, title, cwd: s.cwd, job: s.job, cols: s.screen!.cols, rows: s.screen!.rows,
-          claude: s.claudeStatus ? { status: s.claudeStatus } : null,
-        };
-        return { id: `t${s.id}`, title: s.titleOverride ?? title, groupId: null, windowId: PTY_WINDOW, index, sessions: [sess] };
-      });
-    const t: Tree = { groups: [], tabs };
+    const live = [...this.sessions.values()].filter((s) => s.info && s.screen).sort((a, b) => a.info!.startedAt - b.info!.startedAt);
+    const byId = new Map(live.map((s) => [s.id, s]));
+    const order = this.groups.order().filter((id) => byId.has(id));
+    const placed = new Set(order);
+    for (const s of live) if (!placed.has(s.id)) order.push(s.id);
+    const tabs: TreeTab[] = order.map((id, index) => {
+      const s = byId.get(id)!;
+      const agent = path.basename(s.info!.agent);
+      const title = cleanLabel(s.screen!.title || agent);
+      const sess: TreeSession = {
+        id: s.id, title, cwd: s.cwd, job: s.job, cols: s.screen!.cols, rows: s.screen!.rows,
+        claude: s.claudeStatus ? { status: s.claudeStatus } : null,
+      };
+      const g = this.groups.groupOf(s.id);
+      return { id: `t${s.id}`, title: this.groups.title(s.id) ?? title, groupId: g ? g.id : null, windowId: PTY_WINDOW, index, sessions: [sess], canFocus: !this.cannotFocus(s.info!) };
+    });
+    const tabsOf = (gid: string) => tabs.filter((t) => t.groupId === gid).map((t) => t.id);
+    const all = this.groups.list();
+    const shown = new Set(all.filter((g) => tabsOf(g.id).length).map((g) => g.id));
+    for (const g of all) if (g.parentId && shown.has(g.id)) shown.add(g.parentId);
+    const groups: TreeGroup[] = all.filter((g) => shown.has(g.id)).map((g) => ({
+      id: g.id, name: g.name, color: g.color, collapsed: g.collapsed, windowId: PTY_WINDOW, tabIds: tabsOf(g.id), parentId: g.parentId,
+    }));
+    const t: Tree = { groups, tabs };
     const j = JSON.stringify(t);
     this.tree = t;
     if (j !== this.treeJson) {
@@ -358,7 +450,7 @@ export class PtyBackend extends EventEmitter implements TerminalSource {
   }
 
   findTab(tabId: string): TreeTab | undefined { return this.tree.tabs.find((t) => t.id === tabId); }
-  findGroup(): undefined { return undefined; }
+  findGroup(groupId: string): TreeGroup | undefined { return this.tree.groups.find((g) => g.id === groupId); }
   findSession(sessionId: string): TreeSession | undefined {
     for (const t of this.tree.tabs) for (const s of t.sessions) if (s.id === sessionId) return s;
     return undefined;
@@ -447,11 +539,11 @@ export class PtyBackend extends EventEmitter implements TerminalSource {
   // ---------- tabs ----------
 
   /**
-   * A phone tab: a detached holder running the login shell in `cwd` (default the home folder).
-   * Resolves once the bridge is connected to it. Groups do not exist here.
+   * A phone tab: a detached holder running the login shell in `cwd` (default the home folder),
+   * in `groupId` when given. Resolves once the bridge is connected to it.
    */
   async createTab(o: CreateTabOpts): Promise<{ tabId: string; sessionId: string; windowId: string }> {
-    if (o.groupId) throw new Error("terminals outside iTerm2 and tmux have no groups");
+    if (o.groupId && !this.groups.get(o.groupId)) throw new TerminalError("E_NOT_FOUND", "That group no longer exists.");
     let cwd = os.homedir();
     if (o.cwd) {
       if (!path.isAbsolute(o.cwd)) throw new Error("cwd must be absolute");
@@ -472,6 +564,10 @@ export class PtyBackend extends EventEmitter implements TerminalSource {
       await new Promise((r) => setTimeout(r, 100));
     }
     fs.rmSync(holderErrPath(this.home, id), { force: true });
+    if (o.groupId && this.groups.get(o.groupId)) {
+      this.groups.place(id);
+      this.groups.move(id, o.groupId);
+    }
     await this.relist();
     if (o.command) await this.sendText(id, o.command + "\r");
     return { tabId: `t${id}`, sessionId: id, windowId: PTY_WINDOW };
@@ -479,7 +575,7 @@ export class PtyBackend extends EventEmitter implements TerminalSource {
 
   /** Ends the agent like closing a tab (the holder sends SIGHUP, SIGKILL after 3 s). */
   async closeTab(tabId: string): Promise<void> {
-    const s = this.live(tabId.replace(/^t/, ""));
+    const s = this.tab(tabId);
     s.sock.write(encode(T.KILL, {}));
     await new Promise<void>((resolve) => {
       if (s.sock.destroyed) return resolve();
@@ -489,16 +585,100 @@ export class PtyBackend extends EventEmitter implements TerminalSource {
     this.publish();
   }
 
-  /** The title is kept on the bridge (the outer terminal's own title cannot be set from here). */
+  /**
+   * The title is kept on the bridge (and survives its restart). The outer terminal shows it too:
+   * the holder writes an OSC 2 title sequence to it, never to the agent.
+   */
   async renameTab(tabId: string, title: string): Promise<void> {
-    const s = this.live(tabId.replace(/^t/, ""));
-    s.titleOverride = cleanLabel(title, 200) || null;
+    const s = this.tab(tabId);
+    this.groups.setTitle(s.id, title);
+    this.outerTitle(s, this.groups.title(s.id) ?? "");
     this.publish();
   }
 
-  /** Another terminal's window cannot be raised from here: nothing to do. */
+  /** A pane name from the phone goes to the outer terminal's title (one pane per tab here). */
+  async renameSession(sessionId: string, name: string): Promise<void> {
+    this.outerTitle(this.live(sessionId), cleanLabel(name, 200));
+  }
+
+  private outerTitle(s: PtySession & { info: HolderInfo }, title: string): void {
+    if (!title || s.info.detached || !s.info.caps?.includes("title") || s.sock.destroyed) return;
+    s.sock.write(encode(T.TITLE, { title }));
+  }
+
+  /** Why this holder's tab cannot be raised on the computer, or null when it can. */
+  private cannotFocus(i: HolderInfo): string | null {
+    const name = outerTerminalName(i);
+    if (i.detached) return "This tab runs in the background on the computer, it has no window to show.";
+    if (!this.mac) return `${name ?? "This terminal"} can't be brought to the front from the phone on this computer.`;
+    if (!i.bundleId || !BUNDLE_RE.test(i.bundleId)) return `Clusty doesn't know which app ${name ? `(${name}) ` : ""}this tab runs in, so it can't show it. Starting the session again fixes that.`;
+    return null;
+  }
+
+  /**
+   * macOS: brings the outer terminal app to the front, never starting one that is not running.
+   * Terminal.app and iTerm2 also select the exact tab (found by its tty). Anything else only
+   * activates the app (its own tabs cannot be told apart from here).
+   */
   async focusTab(tabId: string): Promise<void> {
-    this.live(tabId.replace(/^t/, ""));
+    const s = this.tab(tabId);
+    const why = this.cannotFocus(s.info);
+    if (why) throw new TerminalError("E_UNSUPPORTED", why);
+    const bid = s.info.bundleId!;
+    const name = outerTerminalName(s.info) ?? "The terminal app";
+    const running = await this.exec("/usr/bin/osascript", ["-e", `application id "${bid}" is running`]);
+    if (running.trim() !== "true") throw new TerminalError("E_UNSUPPORTED", `${name} isn't open on the computer anymore, so the tab can't be shown.`);
+    const script = s.info.outerTty ? selectTabScript(bid, s.info.outerTty) : null;
+    if (script) {
+      const r = await this.exec("/usr/bin/osascript", script.flatMap((l) => ["-e", l]));
+      if (r.trim() === "ok") return;
+    }
+    // No tab match or no automation permission: raising the (running) app still helps.
+    await this.exec("/usr/bin/open", ["-b", bid]);
+  }
+
+  /** The person's name for where a tab lives ("Ghostty"), for error sentences. */
+  terminalLabel(tabId: string): string | null {
+    const s = this.sessions.get(tabId.replace(/^t/, ""));
+    if (!s?.info) return null;
+    return s.info.detached ? "a background session" : outerTerminalName(s.info);
+  }
+
+  /** A live tab's holder, by tab id ("t" + holder id). */
+  private tab(tabId: string): PtySession & { info: HolderInfo; screen: Screen } {
+    if (!/^t[0-9a-f]{16}$/.test(tabId) || !this.sessions.get(tabId.slice(1))?.info) throw new TerminalError("E_NOT_FOUND", "That tab is gone.");
+    return this.live(tabId.slice(1));
+  }
+
+  // ---------- groups ----------
+
+  /** Moves a tab into a group (null = ungrouped, undefined = its own group) at `index` among that group's tabs. */
+  async moveTab(tabId: string, groupId: string | null | undefined, index?: number): Promise<void> {
+    const s = this.tab(tabId);
+    this.groups.move(s.id, groupId, index);
+    this.publish();
+  }
+
+  /** A group of these tabs. Like iTerm2, a group needs a tab: without tabIds a new phone tab starts in it. */
+  async createGroup(name: string, color: string, tabIds?: string[], parentId?: string): Promise<{ groupId: string; tabIds: string[] }> {
+    if (parentId && !this.groups.get(parentId)) throw new TerminalError("E_NOT_FOUND", "That group no longer exists.");
+    let ids = tabIds ?? [];
+    for (const t of ids) this.tab(t);
+    if (!ids.length) ids = [(await this.createTab({})).tabId];
+    const g = this.groups.create(name, color, ids.map((t) => t.slice(1)), parentId ?? null);
+    this.publish();
+    return { groupId: g.id, tabIds: ids };
+  }
+
+  async renameGroup(groupId: string, name: string): Promise<void> { this.groups.rename(groupId, name); this.publish(); }
+  async colorGroup(groupId: string, color: string): Promise<void> { this.groups.color(groupId, color); this.publish(); }
+  /** Ungroups its tabs (never closes one), sub-groups become top-level. */
+  async deleteGroup(groupId: string): Promise<void> { this.groups.delete(groupId); this.publish(); }
+  async setGroupParent(groupId: string, parentId: string | null): Promise<void> { this.groups.setParent(groupId, parentId); this.publish(); }
+
+  /** Tabs in a group whose name a program chose (`clusty run --group`, CLUSTY_GROUP). Phone-named groups are not. */
+  async programNamedTabs(): Promise<Set<string>> {
+    return new Set([...this.groups.programNamed()].map((id) => `t${id}`));
   }
 
   async sessionPids(): Promise<Map<number, string>> {

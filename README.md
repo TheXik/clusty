@@ -4,6 +4,15 @@ An iPhone, Apple Watch and Android remote for the terminals and AI coding agents
 
 Website: https://clusty.lukashellesch.com
 
+## Install
+
+```sh
+curl -fsSL https://clusty.lukashellesch.com/install.sh | sh
+clusty setup
+```
+
+`clusty setup` picks the mode for your terminal (iTerm2, tmux, or any other terminal through the shell shims), installs the status hooks of the agent CLIs it finds, starts the bridge at login and shows the pairing QR. Scan it with the Clusty app. Safe to run again. Manual steps and the terminals table: https://clusty.lukashellesch.com/docs/#terminals
+
 Many folders and identifiers still use the project's earlier code name, Pajama (`pajama` CLI, `~/.pajama`, `PajamaBridge`). `clusty` and `pajama` are the same command.
 
 ## What is in this repo

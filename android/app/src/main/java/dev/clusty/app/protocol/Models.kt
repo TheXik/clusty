@@ -43,6 +43,21 @@ object LenientString : KSerializer<String?> {
     }
 }
 
+/** A boolean field that reads as null for any other JSON type (a string "true" included). */
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
+object LenientBool : KSerializer<Boolean?> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("LenientBool", PrimitiveKind.BOOLEAN).nullable
+
+    override fun deserialize(decoder: Decoder): Boolean? {
+        val json = decoder as? JsonDecoder ?: return decoder.decodeBoolean()
+        return json.decodeJsonElement().jsonBoolOrNull()
+    }
+
+    override fun serialize(encoder: Encoder, value: Boolean?) {
+        if (value == null) encoder.encodeNull() else encoder.encodeBoolean(value)
+    }
+}
+
 @Serializable
 data class TabGroup(
     val id: String,
@@ -54,6 +69,10 @@ data class TabGroup(
     val windowId: String? = null,
     /** The group this one is nested in (one level deep). Null = top-level. */
     val parentId: String? = null,
+    /** The terminal the group lives in: "iterm2", "tmux" or "pty". Null from older bridges. */
+    @Serializable(with = LenientString::class) val source: String? = null,
+    /** This group's terminal can nest one level. Null = ask the machine's `groups.nest` feature. */
+    @Serializable(with = LenientBool::class) val canNest: Boolean? = null,
 ) {
     val safeColor: String get() = color?.takeIf { COLOR_RE.matches(it) } ?: DEFAULT_COLOR
 
@@ -137,6 +156,12 @@ data class TermTab(
     val windowId: String? = null,
     val index: Int = 0,
     val sessions: List<TermSession> = emptyList(),
+    /** The terminal the tab lives in: "iterm2", "tmux" or "pty". Null from older bridges. */
+    @Serializable(with = LenientString::class) val source: String? = null,
+    /** False when the bridge cannot raise this tab on the computer. Null (older bridges) = it can. */
+    @Serializable(with = LenientBool::class) val canFocus: Boolean? = null,
+    /** The terminal app the tab is shown in ("Ghostty", "Windows Terminal"), from newer bridges. */
+    @Serializable(with = LenientString::class) val terminal: String? = null,
 ) {
     val primary: TermSession? get() = sessions.firstOrNull()
 
@@ -255,7 +280,8 @@ data class ApprovalCancel(val approvalId: String, val reason: String? = null)
 
 @Serializable
 data class ErrReply(val error: String? = null, val message: String? = null, val code: String? = null) {
-    val text: String get() = message ?: error ?: code ?: "Unknown error"
+    /** The bridge's sentence as sent, else plain words for the code. Never the bare code. */
+    val text: String get() = message ?: error ?: FriendlyErrors.forCode(code)
 }
 
 /** `auth` reply: `{t:"ok", sessionToken, expiresAt}` (ms epoch). */
@@ -291,6 +317,38 @@ object AgentProvider {
         AGY -> "#5b9cf5"
         GEMINI -> "#b08cf2"
         else -> "#8e8e93"
+    }
+}
+
+/** Machine features from `hello.machine.features` the app reads. */
+object BridgeFeature {
+    /** `group.parent` and `parentId`: one level of nested groups. */
+    const val GROUPS_NEST = "groups.nest"
+    /** Every connected terminal source supports groups (pty included). */
+    const val GROUPS_ANY = "groups.any"
+}
+
+/**
+ * The sentence the user sees for a failed request: the bridge's own `error` sentence, tidied, or plain
+ * words for the code when the bridge sent none. Never a raw code like `E_UNSUPPORTED`.
+ */
+object FriendlyErrors {
+    private val CODE = Regex("^E_[A-Z0-9_]+$")
+    private val CODE_PREFIX = Regex("^E_[A-Z0-9_]+:\\s*")
+
+    fun text(message: String?, code: String?): String {
+        StartErrors.text(code)?.let { return it }
+        val m = message?.trim()?.replace(CODE_PREFIX, "")?.trim().orEmpty()
+        if (m.isEmpty() || CODE.matches(m)) return forCode(code)
+        val first = m.first().uppercaseChar() + m.drop(1)
+        return if (first.last() in ".!?") first else "$first."
+    }
+
+    fun forCode(code: String?): String = when (code) {
+        "E_UNSUPPORTED" -> "Your computer can't do that in this terminal."
+        "E_SOURCE_MISMATCH" -> "That tab and that group are in different terminals, so it can't move there."
+        "E_NOT_FOUND" -> "That tab or group is no longer open."
+        else -> "Your computer couldn't do that. Try again."
     }
 }
 

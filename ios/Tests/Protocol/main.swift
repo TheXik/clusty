@@ -120,6 +120,14 @@ do {
     let no = obj(.key(sessionId: "s1", key: .esc, requireClaude: true, expect: "waiting", dialogHash: h, via: "push"))
     check(no?["key"] as? String == "esc" && no?["via"] as? String == "push", "notification No frame: esc, via push")
     check(obj(.input(sessionId: "s1", text: "x"))?["via"] == nil, "plain input has no via")
+    // push.register: a direct machine's seal pair goes along with kind "alert" only (docs/attention.md section 3).
+    let seal = PushSeal(key: String(repeating: "A", count: 43), room: String(repeating: "B", count: 22))
+    let reg = obj(.pushRegister(token: "t1", kind: "alert", seal: seal))
+    let regSeal = reg?["seal"] as? [String: Any]
+    check(reg?["t"] as? String == "push.register" && reg?["token"] as? String == "t1" && reg?["kind"] as? String == "alert"
+          && regSeal?["key"] as? String == seal.key && regSeal?["room"] as? String == seal.room, "push.register alert carries the seal")
+    check(obj(.pushRegister(token: "t1", kind: "liveactivity", seal: seal))?["seal"] == nil, "push.register liveactivity never carries a seal")
+    check(obj(.pushRegister(token: "t1", kind: "alert"))?["seal"] == nil, "push.register without a seal has none")
     // watch.policy.set: presets cleaned, no "\r", capped; the setting goes along.
     let pol = obj(WatchPolicyRule.request(presets: ["continue", "run the tests", "continue", "  ", "a\u{202e}b", String(repeating: "x", count: 80)], promptAnswers: true))
     let presets = pol?["presets"] as? [String]
@@ -1211,6 +1219,69 @@ do {
     check(wtBack.agent == "Codex · gpt-6.2-sol" && wtOld.agent == nil, "WatchTab carries the agent badge, an older phone's row has none")
 } catch {
     check(false, "ROUND8 provider and brain checks threw \(error)")
+}
+
+// MARK: Any-terminal parity: source, canFocus, canNest, capability errors
+
+do {
+    let dec = JSONDecoder()
+    let tj = ##"{"groups":[{"id":"i:g1","name":"WORK","color":"#FF375F","tabIds":["i:t1"],"windowId":"i:w1","source":"iterm2","canNest":true},{"id":"i:g2","name":"OPS","color":"#32D74B","tabIds":[],"windowId":"i:w1","source":"iterm2","canNest":true},{"id":"p:g1","name":"SIDE","color":"#0A84FF","tabIds":["p:t1"],"windowId":"pty","source":"pty","canNest":true},{"id":"p:g2","name":"MISC","color":"#0A84FF","tabIds":[],"windowId":"pty","source":"pty","canNest":7}],"tabs":[{"id":"i:t1","title":"api","index":0,"sessions":[],"groupId":"i:g1","source":"iterm2"},{"id":"p:t1","title":"blog","index":1,"sessions":[],"groupId":"p:g1","windowId":"pty","source":"pty","canFocus":false},{"id":"p:t2","title":"x","index":2,"sessions":[],"source":["pty"],"canFocus":"no"}]}"##
+    let t = try dec.decode(Tree.self, from: Data(tj.utf8))
+    check(t.tabs[0].source == "iterm2" && t.tabs[1].source == "pty" && t.groups[2].source == "pty", "source decodes on tabs and groups")
+    check(t.tabs[0].focusable && !t.tabs[1].focusable, "canFocus false hides Show on, missing means it can")
+    check(t.tabs[2].source == nil && t.tabs[2].canFocus == nil && t.tabs[2].focusable, "a wrong-typed source or canFocus reads as absent")
+    check(t.groups[0].canNest == true && t.groups[3].canNest == nil, "canNest decodes, a wrong type reads as absent")
+    let old = try dec.decode(Tree.self, from: Data(##"{"groups":[{"id":"g","name":"A","color":"#ffffff","tabIds":["t"]}],"tabs":[{"id":"t","title":"t","index":0,"sessions":[]}]}"##.utf8))
+    check(old.tabs[0].source == nil && old.tabs[0].focusable && old.groups[0].source == nil && old.groups[0].canNest == nil,
+          "a tree from an older bridge decodes with no source, focusable, no canNest")
+    let back = try dec.decode(Tree.self, from: try JSONEncoder().encode(t))
+    check(back.tabs[1].canFocus == false && back.groups[2].source == "pty", "source and canFocus survive a round trip (mock snapshot)")
+
+    // Pickers: same source only, missing on either side allowed
+    check(GroupRules.moveTargets(for: t.tabs[1], in: t.groups).map(\.id) == ["p:g1", "p:g2"], "a pty tab is offered pty groups only")
+    check(GroupRules.moveTargets(for: t.tabs[0], in: t.groups).map(\.id) == ["i:g1", "i:g2"], "an iTerm2 tab is offered iTerm2 groups only")
+    check(GroupRules.moveTargets(for: old.tabs[0], in: t.groups).count == 4, "a tab without source (older bridge) is offered every group")
+    let none: Set<String> = []
+    let nest: Set<String> = [BridgeFeature.groupsNest]
+    check(GroupRules.nestTargets(for: t.groups[1], in: t.groups, features: none).map(\.id) == ["i:g1"], "canNest true nests without groups.nest")
+    check(GroupRules.nestTargets(for: t.groups[2], in: t.groups, features: none).isEmpty, "a pty group never nests in an iTerm2 group, and MISC (no canNest) is no target without groups.nest")
+    check(GroupRules.nestTargets(for: t.groups[2], in: t.groups, features: nest).map(\.id) == ["p:g2"], "pty group nests in a pty group of its window")
+    check(GroupRules.nestTargets(for: t.groups[3], in: t.groups, features: none).isEmpty, "no canNest and no groups.nest: no nest targets")
+    check(GroupRules.nestTargets(for: old.groups[0], in: old.groups + [TabGroup(id: "g2", name: "B", color: "#ffffff", tabIds: [])], features: nest).map(\.id) == ["g2"],
+          "an older bridge with groups.nest nests as before")
+    var noNest = t.groups[0]; noNest.canNest = false
+    check(!GroupRules.canNest(noNest, features: nest), "canNest false wins over groups.nest")
+
+    // The quiet terminal label on a tab row: only on a machine with more than one source
+    check(TerminalSource.label(for: t.tabs[0], in: t.tabs) == "iTerm2" && TerminalSource.label(for: t.tabs[1], in: t.tabs) == "Other terminal",
+          "mixed sources: each tab names its terminal")
+    var ghostty = t.tabs[1]; ghostty.terminal = "Ghostty"
+    check(TerminalSource.label(for: ghostty, in: t.tabs) == "Ghostty", "the bridge's terminal name wins over the generic label")
+    let named = try! JSONDecoder().decode(TermTab.self, from: Data(#"{"id":"t","title":"","index":0,"sessions":[],"source":"pty","terminal":"Windows Terminal"}"#.utf8))
+    check(named.terminal == "Windows Terminal", "terminal decodes, spaces kept")
+    let badName = try! JSONDecoder().decode(TermTab.self, from: Data(#"{"id":"t","title":"","index":0,"sessions":[],"terminal":"x\u0007y"}"#.utf8))
+    check(badName.terminal == nil, "a terminal name with control characters is dropped")
+    check(TerminalSource.label(for: t.tabs[2], in: t.tabs) == nil, "a tab without source gets no label")
+    check(TerminalSource.label(for: t.tabs[1], in: [t.tabs[1], t.tabs[2]]) == nil, "one source on the machine: no label")
+    check(TerminalSource.label(for: old.tabs[0], in: old.tabs) == nil, "an older bridge (no source): no label")
+
+    // Capability errors: the bridge's sentence as is, a title, never a raw code
+    func err(_ j: String) throws -> (String, String?) {
+        guard case let .err(_, m, c) = try ServerEvent.decode(Data(j.utf8)) else { return ("", nil) }
+        return (m, c)
+    }
+    let mismatch = try err(#"{"t":"err","id":"1","error":"That tab is in Ghostty and this group is in iTerm2, so it can't move there.","code":"E_SOURCE_MISMATCH"}"#)
+    check(mismatch.0 == "That tab is in Ghostty and this group is in iTerm2, so it can't move there." && mismatch.1 == "E_SOURCE_MISMATCH", "err keeps the bridge's sentence and code")
+    check(TerminalErrors.title(code: mismatch.1) == "Can't do that here" && TerminalErrors.title(code: "E_UNSUPPORTED") == "Can't do that here",
+          "capability errors get a friendly title")
+    check(TerminalErrors.title(code: "E_TARGET_CHANGED") == nil && TerminalErrors.title(code: nil) == nil, "other errors keep the general title")
+    check(try err(#"{"t":"err","id":"1","code":"E_UNSUPPORTED"}"#).0 == "This terminal can't do that.", "a code without a sentence reads as a sentence")
+    check(try err(#"{"t":"err","id":"1","error":"E_NOT_FOUND","code":"E_NOT_FOUND"}"#).0 == "That tab or group is not there anymore.", "a code sent as the sentence is never shown raw")
+    check(try err(#"{"t":"err","id":"1","error":"auth failed"}"#).0 == "auth failed" && (try err(#"{"t":"err","id":"1","code":"E_OTHER"}"#)).0 == "E_OTHER",
+          "other errors read as before")
+    check(BridgeFeature.groupsAny == "groups.any", "groups.any feature name")
+} catch {
+    check(false, "any-terminal parity checks threw \(error)")
 }
 
 let out: [String: Any] = [

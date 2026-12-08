@@ -7,6 +7,9 @@ import Security
 
 nonisolated struct RelayPushContent: Codable, Sendable, Equatable {
     var title: String
+    /// Project and branch of the session ("phone-agent · feat/x"), docs/attention.md section 2. Optional:
+    /// a bridge without labels leaves it out and it decodes as nil.
+    var subtitle: String? = nil
     var body: String
     /// Opaque ids for deep links: sessionId, tabId, machineId, ...
     var ids: [String: String]?
@@ -69,6 +72,28 @@ nonisolated enum RelayPush {
 nonisolated struct RelayPushKey: Codable, Sendable, Equatable {
     var room: Data
     var pushEncKey: Data
+}
+
+/// The push key of a direct (Tailscale, v1) machine, docs/attention.md section 3. The phone makes it once
+/// per machine and sends the same pair with every `push.register` kind "alert", so the bridge can seal that
+/// machine's alerts like a relay push. It lives in the same Keychain list as the relay rooms' keys.
+nonisolated enum DirectPushKey {
+    static let label = "clusty direct push"
+
+    /// First 16 bytes of SHA-256("clusty direct push" || machineId).
+    static func room(machineId: String) -> Data {
+        Data(Data(SHA256.hash(data: Data(label.utf8) + Data(machineId.utf8))).prefix(16))
+    }
+
+    /// The stored key for this machine's room, else a new random one, stored first. Nil when the Keychain
+    /// refuses the new key: a pair the extension cannot read would turn every alert into the generic text.
+    static func forMachine(machineId: String) -> RelayPushKey? {
+        let room = room(machineId: machineId)
+        if let k = RelayPushKeyStore.load().first(where: { $0.room == room }), k.pushEncKey.count == 32 { return k }
+        let key = RelayPushKey(room: room, pushEncKey: RelayBytes.random(32))
+        do { try RelayPushKeyStore.upsert(key) } catch { return nil }
+        return key
+    }
 }
 
 /// The push keys of every relay room, one Keychain item in the access group the app and the extension share.

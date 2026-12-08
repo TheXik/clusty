@@ -39,6 +39,8 @@ export const paths = {
   get pairingRelay() { return path.join(pajamaHome(), "pairing-relay.json"); },
   /** hello.machine.id, 16 hex, fixed the first time it is needed so it never changes with the transport. */
   get machineId() { return path.join(pajamaHome(), "machine-id"); },
+  /** The shipped tmux config (bridge/src/tmux/pajama.conf), copied here because tmux cannot read the binary's embedded files. */
+  get tmuxConf() { return path.join(pajamaHome(), "tmux", "pajama.conf"); },
 };
 
 /** The hosted Clusty relay. Relay mode is on by default, config.json `relay: {enabled: false}` turns it off. */
@@ -92,8 +94,10 @@ export interface Config {
   /** Tree re-list interval (ms). Status is polled every 1 s regardless. */
   relistMs: number;
   /**
-   * Terminal host: iTerm2 (macOS) or tmux (Linux), or "pty" for only the Clusty PTY holders (no
-   * iTerm2, no tmux: every session comes from `clusty run`). PAJAMA_BACKEND overrides.
+   * Terminal host: iTerm2 (macOS default) or tmux (Linux default, and "tmux mode" on macOS: groups
+   * are tmux sessions you can attach to from any terminal), or "pty" for only the Clusty PTY holders
+   * (every session comes from `clusty run`). "auto" or nothing = the platform default.
+   * PAJAMA_BACKEND overrides. `clusty config backend <name>` sets it.
    */
   backend: "iterm2" | "tmux" | "pty";
   /**
@@ -103,8 +107,19 @@ export interface Config {
   ptySource: boolean;
   /** tmux -L socket the bridge owns. PAJAMA_TMUX_SOCKET overrides. Default "pajama". */
   tmuxSocket: string;
-  /** -f config if the bridge has to start that server itself. PAJAMA_TMUX_CONF overrides. Default /dev/null. */
+  /**
+   * -f config for a server the bridge starts. PAJAMA_TMUX_CONF overrides. Empty (the default) = the
+   * shipped bridge/src/tmux/pajama.conf. Never the user's ~/.tmux.conf unless they name it here.
+   */
   tmuxConf: string;
+  /** The tmux binary. PAJAMA_TMUX_BIN overrides. Default: defaultTmuxBin(). */
+  tmuxBin: string;
+  /**
+   * The bridge starts its tmux server when none runs. Default on for macOS (no other job starts it
+   * there), off on Linux, where clusty-tmux.service owns the server: one the bridge started would
+   * live in the bridge's cgroup and die with every bridge restart.
+   */
+  tmuxAutostart: boolean;
   /** Shown to the phone in hello.machine, trees and pushes. Default "Mac" on macOS, else the host name. */
   machineName: string;
   /** ssh destination host -> machine label, for remoteMachine and the iTerm2 tab label (macOS). */
@@ -217,9 +232,48 @@ export function writeSecretFile(file: string, data: string | Buffer): void {
   fs.renameSync(tmp, file);
 }
 
-function pickBackend(v: unknown): "iterm2" | "tmux" | "pty" {
+export const BACKENDS = ["iterm2", "tmux", "pty"] as const;
+export type BackendName = (typeof BACKENDS)[number];
+
+/** A backend name, or the platform default for "auto", nothing or anything unknown. */
+export function pickBackend(v: unknown, platform: NodeJS.Platform = process.platform): BackendName {
   if (v === "iterm2" || v === "tmux" || v === "pty") return v;
-  return process.platform === "darwin" ? "iterm2" : "tmux";
+  return platform === "darwin" ? "iterm2" : "tmux";
+}
+
+/** Where tmux usually lives, Homebrew first. A same-named binary earlier on PATH (~/.local/bin) never wins over these. */
+export const TMUX_CANDIDATES = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/bin/tmux"] as const;
+
+/** The first tmux of TMUX_CANDIDATES that is an executable file, else "tmux" from PATH. */
+export function defaultTmuxBin(isExec: (p: string) => boolean = executable): string {
+  return TMUX_CANDIDATES.find((p) => isExec(p)) ?? "tmux";
+}
+
+function executable(p: string): boolean {
+  try {
+    fs.accessSync(p, fs.constants.X_OK);
+    return fs.statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
+
+const TMUX_SOCKET = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** The bridge's tmux -L socket name: PAJAMA_TMUX_SOCKET, else config.json `tmuxSocket`, else "pajama". Invalid names fall back to "pajama". */
+export function tmuxSocketName(env: NodeJS.ProcessEnv = process.env, user: Record<string, unknown> = readUserConfig()): string {
+  const v = env.PAJAMA_TMUX_SOCKET || user.tmuxSocket;
+  return typeof v === "string" && TMUX_SOCKET.test(v) ? v : "pajama";
+}
+
+/** config.json as an object, {} when it is missing or not a JSON object. */
+export function readUserConfig(): Record<string, unknown> {
+  try {
+    const v = JSON.parse(fs.readFileSync(paths.config, "utf8"));
+    return v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  } catch {
+    return {};
+  }
 }
 
 export function loadConfig(): Config {
@@ -234,8 +288,10 @@ export function loadConfig(): Config {
     relistMs: user.relistMs || 2000,
     backend: pickBackend(process.env.PAJAMA_BACKEND || user.backend),
     ptySource: process.env.PAJAMA_PTY === "0" ? false : user.ptySource !== false,
-    tmuxSocket: process.env.PAJAMA_TMUX_SOCKET || user.tmuxSocket || "pajama",
-    tmuxConf: process.env.PAJAMA_TMUX_CONF || user.tmuxConf || "/dev/null",
+    tmuxSocket: tmuxSocketName(process.env, user),
+    tmuxConf: process.env.PAJAMA_TMUX_CONF || (typeof user.tmuxConf === "string" ? user.tmuxConf : ""),
+    tmuxBin: process.env.PAJAMA_TMUX_BIN || (typeof user.tmuxBin === "string" && user.tmuxBin ? user.tmuxBin : defaultTmuxBin()),
+    tmuxAutostart: typeof user.tmuxAutostart === "boolean" ? user.tmuxAutostart : process.platform === "darwin",
     machineName: machineLabel(process.env.PAJAMA_MACHINE_NAME || user.machineName, process.platform === "darwin" ? "Mac" : machineLabel(os.hostname(), "Linux")),
     remoteHosts: user.remoteHosts && typeof user.remoteHosts === "object" && !Array.isArray(user.remoteHosts)
       ? Object.fromEntries(Object.entries(user.remoteHosts).map(([h, l]) => [h.toLowerCase(), machineLabel(l, "Remote")])) : { ...DEFAULT_REMOTE_HOSTS },

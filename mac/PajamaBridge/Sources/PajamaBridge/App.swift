@@ -35,6 +35,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         BridgeController.shared.appLaunched()
         IslandController.shared.refresh()
+        // The attention bubble and desktop.json run whether the island is on or off.
+        DesktopPresence.shared.start()
+        AttentionWatcher.shared.start()
         PermissionsWindow.showOnFirstLaunch()
     }
 

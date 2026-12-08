@@ -34,7 +34,7 @@ struct NewClaudeView: View {
                     }
                 } header: {
                     if !recents.isEmpty {
-                        Text(snap.bridgeOnline ? "On \(snap.machine?.name ?? "your Mac")" : "Mac offline")
+                        Text(snap.bridgeOnline ? "On \(snap.machine?.name ?? "your computer")" : "\(snap.machine?.name ?? "Computer") offline")
                     }
                 }
             } else {
@@ -120,7 +120,7 @@ struct LaunchView: View {
     private var waitingText: String {
         if store.snapshot.machine == nil { return WatchStore.noMachineText }
         if store.snapshot.recents == nil { return store.hasLiveContext ? "Update Clusty on your iPhone" : "Waiting for your iPhone…" }
-        if !store.snapshot.bridgeOnline { return "Mac offline. Nothing was sent." }
+        if !store.snapshot.bridgeOnline { return "\(store.snapshot.machine?.name ?? "Your computer") is offline. Nothing was sent." }
         return "No recent Claude folder yet"
     }
 

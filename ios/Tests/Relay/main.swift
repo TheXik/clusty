@@ -374,6 +374,21 @@ do {
     check(oldBody != nil && oldBody?.prompt == nil, "prompt push: body without prompt still decodes")
 }
 
+// MARK: Labeled pushes and direct push keys (docs/attention.md sections 2 and 3)
+
+do {
+    let r = DirectPushKey.room(machineId: "0123456789abcdef")
+    check(r.count == 16 && r == DirectPushKey.room(machineId: "0123456789abcdef"), "direct push room is 16 bytes and stable")
+    check(hex(r) == "7b1fb417e1a5e48aada11f49adb79b2a", "vector: direct push room = SHA-256(\"clusty direct push\" || machineId)[0..16]")
+    check(r != DirectPushKey.room(machineId: "fedcba9876543210"), "direct push room differs per machine")
+    let withSub = try JSONDecoder().decode(RelayPushContent.self, from: Data(#"{"title":"Fix login","subtitle":"phone-agent · main","body":"Needs you · Tab 3 on Mac"}"#.utf8))
+    check(withSub.subtitle == "phone-agent · main" && withSub.title == "Fix login", "push content with subtitle decodes")
+    let noSub = try JSONDecoder().decode(RelayPushContent.self, from: Data(#"{"title":"A terminal needs you","body":"Tab 2"}"#.utf8))
+    check(noSub.subtitle == nil, "push content without subtitle decodes to nil")
+} catch {
+    check(false, "subtitle decoding threw \(error)")
+}
+
 // MARK: 4. Swift-made case for verify.ts
 
 let swiftPayload = try RelayPairing.payload(offer: offer, phoneStatic: phoneStatic.publicKey.rawRepresentation,

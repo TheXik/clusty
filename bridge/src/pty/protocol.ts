@@ -34,6 +34,12 @@ export const T = {
   EXIT: 7,
   /** client -> holder, JSON {}: end the agent (SIGHUP, SIGKILL after 3 s), like closing a tab */
   KILL: 8,
+  /**
+   * client -> holder, JSON {title}: set the outer terminal's window or tab title (OSC 2). Never
+   * reaches the agent. Only sent to holders whose INFO lists the "title" cap: an older holder
+   * drops a client that sends a frame type it does not know.
+   */
+  TITLE: 9,
 } as const;
 export type T = (typeof T)[keyof typeof T];
 
@@ -57,7 +63,20 @@ export interface HolderInfo {
   tty: string;
   /** TERM_PROGRAM of the outer terminal (Ghostty, WarpTerminal, vscode...), "" when unknown. */
   termProgram: string;
+  /** macOS: the outer terminal app's bundle id (__CFBundleIdentifier), "" when unknown. Newer holders only. */
+  bundleId?: string;
+  /** TERM of the outer terminal, "" when unknown. Newer holders only. */
+  term?: string;
+  /** The outer terminal's own tty (where `clusty run` was typed), "" when detached or unknown. Newer holders only. */
+  outerTty?: string;
+  /** The group `clusty run --group` or CLUSTY_GROUP asked for, "" for none. Newer holders only. */
+  group?: string;
+  /** Optional frames this holder understands ("title"). Missing on older holders. */
+  caps?: string[];
 }
+
+/** A tty path both sides accept: /dev/ttys012 (macOS) or /dev/pts/3 (Linux). */
+export const TTY_RE = /^\/dev\/(ttys\d+|pts\/\d+)$/;
 
 /** Holder ids: 16 lower-case hex characters. CLUSTY_SESSION_ID carries exactly this. */
 export const ID_RE = /^[0-9a-f]{16}$/;
@@ -113,7 +132,7 @@ export class FrameDecoder {
     while (this.buf.length >= 5) {
       const type = this.buf.readUInt8(0);
       const len = this.buf.readUInt32BE(1);
-      if (len > MAX_FRAME || type < T.HELLO || type > T.KILL) throw new Error("bad frame");
+      if (len > MAX_FRAME || type < T.HELLO || type > T.TITLE) throw new Error("bad frame");
       if (this.buf.length < 5 + len) return;
       const payload = Buffer.from(this.buf.subarray(5, 5 + len));
       this.buf = this.buf.subarray(5 + len);

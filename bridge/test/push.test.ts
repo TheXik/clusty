@@ -7,7 +7,8 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import type { Tree } from "../src/iterm2/client.ts";
-import { ApnsClient, apnsJwt, isPushToken, loadApnsConfig, PushManager, type RelayPushContent } from "../src/server/push.ts";
+import { ApnsClient, apnsJwt, isPushToken, loadApnsConfig, parseSeal, PushManager, type RelayPushContent } from "../src/server/push.ts";
+import { AttentionBoard } from "../src/server/attention.ts";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pajama-push-"));
 const { privateKey, publicKey } = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
@@ -253,4 +254,179 @@ test("waiting alert: a screen that cannot be read still alerts, without Yes", as
   assert.equal(sealed[0].category, "CLAUDE_PROMPT_OPEN");
   assert.equal(sealed[0].prompt, undefined);
   assert.equal(pm.pushedPrompt("s1"), null);
+});
+
+// ---------- labels, sealed direct pushes, Mac first (docs/attention.md) ----------
+
+const labelRepo = (() => {
+  const r = path.join(fs.realpathSync(dir), "my-app");
+  fs.mkdirSync(path.join(r, ".git"), { recursive: true });
+  fs.writeFileSync(path.join(r, ".git", "HEAD"), "ref: refs/heads/feat/login\n");
+  return r;
+})();
+
+function labeledTree(status: string): Tree {
+  return { groups: [], tabs: [{ id: "t1", title: "Fix login (claude)", groupId: null, windowId: "w", index: 2, terminal: "iTerm2",
+    sessions: [{ id: "s1", title: "Fix login (claude)", cwd: path.join(labelRepo, "src"), job: "claude", cols: 80, rows: 24, claude: { status } }] }] } as Tree;
+}
+
+const SEAL = { key: Buffer.alloc(32, 7).toString("base64url"), room: Buffer.alloc(16, 9).toString("base64url") };
+
+test("labels go sealed only: relay and sealed direct phones get task, project and branch, Apple sees fixed text", async (t) => {
+  const { openPush } = await import("../../relay/client/src/index.ts");
+  const m = await mockApns();
+  t.after(m.close);
+  const client = new ApnsClient(cfg(m.origin));
+  t.after(() => client.close());
+  const pm = new PushManager(client, path.join(dir, "t-label.json"));
+  pm.setMachine({ id: "m1", name: "MacBook" });
+  const relay: RelayPushContent[] = [];
+  pm.setRelay({ devices: () => ["relayDev"], send: (_d, c) => relay.push(c) });
+  pm.register("plainDev", "alert", TOK_A);
+  pm.register("sealDev", "alert", TOK_L, SEAL);
+  assert.equal(pm.sealedFor("sealDev"), true);
+  assert.equal(pm.sealedFor("plainDev"), false);
+  pm.onTree(labeledTree("working"));
+  pm.onTree(labeledTree("waiting"));
+  await until(() => m.hits.length >= 2 && relay.length >= 1);
+
+  assert.deepEqual([relay[0].title, relay[0].subtitle, relay[0].body], ["Fix login", "my-app · feat/login", "Needs you · Tab 3 on MacBook"]);
+  const sealedHit = m.hits.find((h) => h.headers[":path"]!.endsWith(TOK_L))!.body;
+  assert.deepEqual(sealedHit.aps.alert, { title: "Clusty", body: "New activity" });
+  assert.equal(sealedHit.aps["mutable-content"], 1);
+  assert.equal(sealedHit.v, 2);
+  const opened = openPush(Buffer.from(SEAL.key, "base64url"), Buffer.from(SEAL.room, "base64url"), sealedHit.c) as RelayPushContent;
+  assert.deepEqual([opened.title, opened.subtitle, opened.body], ["Fix login", "my-app · feat/login", "Needs you · Tab 3 on MacBook"]);
+  assert.equal(opened.ids?.sessionId, "s1");
+  assert.equal(opened.category, "CLAUDE_PROMPT_OPEN");
+
+  const plainHit = m.hits.find((h) => h.headers[":path"]!.endsWith(TOK_A))!.body;
+  assert.deepEqual(plainHit.aps.alert, { title: "A terminal needs you", body: "Tab 3 on MacBook" });
+  const clear = JSON.stringify(m.hits.map((h) => h.body));
+  for (const leak of ["Fix login", "my-app", "feat/login"]) assert.ok(!clear.includes(leak), `no ${leak} readable by Apple`);
+
+  pm.onTree(labeledTree("working"));
+  pm.onTree(labeledTree("done"));
+  await until(() => relay.length >= 2);
+  assert.deepEqual([relay[1].title, relay[1].body], ["Fix login", "Finished · Tab 3 on MacBook"]);
+
+  // Unregistering the alert token forgets the seal too.
+  pm.unregister("sealDev", "alert");
+  assert.equal(pm.sealedFor("sealDev"), false);
+});
+
+test("push seal: only 32-byte keys and 16-byte rooms in b64url", () => {
+  assert.deepEqual(parseSeal(SEAL), SEAL);
+  for (const bad of [null, "x", {}, { key: SEAL.key }, { key: SEAL.room, room: SEAL.room }, { key: SEAL.key, room: SEAL.key }, { key: SEAL.key + "=", room: SEAL.room }]) {
+    assert.equal(parseSeal(bad), null, JSON.stringify(bad));
+  }
+});
+
+function desktopAt(file: string, d: Record<string, unknown>) {
+  fs.writeFileSync(file, JSON.stringify({ v: 1, pid: 1, at: Date.now(), idleS: 1, locked: false, frontApp: "com.apple.Safari", focusedSession: null, seen: {}, focus: null, ...d }));
+}
+
+test("Mac first: at the Mac the bubble shows and the phone waits, seen or away decides", async (t) => {
+  const m = await mockApns();
+  t.after(m.close);
+  const client = new ApnsClient(cfg(m.origin));
+  t.after(() => client.close());
+  const att = path.join(dir, "attention.json");
+  const desk = path.join(dir, "desktop.json");
+  const board = new AttentionBoard(att, desk);
+  board.setMachine("MacBook");
+  t.after(() => board.stop());
+  const pm = new PushManager(client, path.join(dir, "t-macfirst.json"));
+  t.after(() => pm.stop());
+  pm.macFirstMs = 150;
+  pm.setBoard(board);
+  pm.register("d", "alert", TOK_A);
+  const hits = () => m.hits.length;
+
+  // 1. At the Mac, not seen: the bubble item is there at once, the phone gets it after the delay.
+  desktopAt(desk, {});
+  pm.onTree(labeledTree("working"));
+  pm.onTree(labeledTree("waiting"));
+  const items = JSON.parse(fs.readFileSync(att, "utf8")).items;
+  assert.equal(items.length, 1);
+  assert.deepEqual([items[0].title, items[0].subtitle, items[0].kind, items[0].where, items[0].tabId], ["Fix login", "my-app · feat/login", "waiting", "Tab 3 · iTerm2", "t1"]);
+  assert.equal(fs.statSync(att).mode & 0o777, 0o600);
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(hits(), 0, "no phone push while the bubble has its chance");
+  await until(() => hits() >= 1);
+  assert.equal(hits(), 1);
+
+  // 2. Answered at the Mac before the delay: status changes, no push, the item goes.
+  pm.onTree(labeledTree("working"));
+  assert.equal(JSON.parse(fs.readFileSync(att, "utf8")).items.length, 0);
+  pm.onTree(labeledTree("done"));
+  pm.onTree(labeledTree("working"));
+  await new Promise((r) => setTimeout(r, 250));
+  assert.equal(hits(), 1, "answered before the delay ran out");
+
+  // 3. Seen in the bubble: no push.
+  pm.onTree(labeledTree("done"));
+  const doneId = JSON.parse(fs.readFileSync(att, "utf8")).items[0].id;
+  desktopAt(desk, { seen: { [doneId]: Date.now() } });
+  await new Promise((r) => setTimeout(r, 250));
+  assert.equal(hits(), 1, "seen on the Mac");
+
+  // 4. Looking right at that iTerm2 session: no push either.
+  pm.onTree(labeledTree("working"));
+  desktopAt(desk, { frontApp: "com.googlecode.iterm2", focusedSession: "S1" });
+  pm.onTree(labeledTree("waiting"));
+  await new Promise((r) => setTimeout(r, 250));
+  assert.equal(hits(), 1, "the user is looking at it");
+
+  // 5. Away (idle, locked, or Clusty.app gone): at once.
+  for (const away of [{ idleS: 600 }, { locked: true }, { at: Date.now() - 60_000 }]) {
+    pm.onTree(labeledTree("working"));
+    desktopAt(desk, away);
+    (pm as any).dedupe.clear(); // the 60 s same-tab dedupe would hide this round
+    const before = hits();
+    pm.onTree(labeledTree("waiting"));
+    await until(() => hits() > before);
+    assert.equal(hits(), before + 1, JSON.stringify(away));
+  }
+});
+
+test("bubble Show: raises the tab once, only fresh and only for an attention item", () => {
+  const att = path.join(dir, "attention2.json");
+  const desk = path.join(dir, "desktop2.json");
+  const board = new AttentionBoard(att, desk);
+  const raised: string[] = [];
+  board.onFocus = (id) => raised.push(id);
+  board.add({ id: "s1:waiting:1", sessionId: "s1", tabId: "t1", kind: "waiting", title: "x", subtitle: "", detail: null, where: "Tab 1", since: Date.now(), canFocus: true });
+  desktopAt(desk, { focus: { tabId: "t1", nonce: "n1", at: Date.now() } });
+  board.checkFocus();
+  board.checkFocus();
+  assert.deepEqual(raised, ["t1"], "a nonce runs once");
+  desktopAt(desk, { focus: { tabId: "t9", nonce: "n2", at: Date.now() } });
+  board.checkFocus();
+  desktopAt(desk, { focus: { tabId: "t1", nonce: "n3", at: Date.now() - 60_000 } });
+  board.checkFocus();
+  assert.deepEqual(raised, ["t1"], "unknown tab and stale request refused");
+  board.stop();
+  assert.equal(fs.existsSync(att), false, "the file goes with the bridge");
+});
+
+test("a push that gets no answer is retried once on a fresh connection", async (t) => {
+  let n = 0;
+  const srv = http2.createServer();
+  srv.on("stream", (stream) => {
+    n++;
+    stream.on("error", () => {});
+    if (n === 1) { stream.close(http2.constants.NGHTTP2_INTERNAL_ERROR); return; }
+    stream.on("data", () => {});
+    stream.on("end", () => { stream.respond({ ":status": 200 }); stream.end(); });
+  });
+  await new Promise<void>((r) => srv.listen(0, "127.0.0.1", () => r()));
+  t.after(() => srv.close());
+  const client = new ApnsClient(cfg(`http://127.0.0.1:${(srv.address() as net.AddressInfo).port}`));
+  t.after(() => client.close());
+  const pm = new PushManager(client, path.join(dir, "t-retry.json"));
+  pm.register("d", "alert", TOK_A);
+  pm.alert("x:1", "A task finished", "Tab 1");
+  await until(() => n >= 2);
+  assert.equal(n, 2);
 });

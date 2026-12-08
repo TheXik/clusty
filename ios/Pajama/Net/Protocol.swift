@@ -14,6 +14,10 @@ nonisolated struct TabGroup: Codable, Identifiable, Hashable, Sendable {
     var windowId: String?
     /// The group this one is nested in (one level deep, iTerm2 3.7.9+). nil = top-level.
     var parentId: String? = nil
+    /// The terminal source that holds the group: "iterm2", "tmux" or "pty". Nil from older bridges.
+    var source: String? = nil
+    /// This group's source nests one level. Nil from older bridges: the machine's `groups.nest` decides.
+    var canNest: Bool? = nil
 
     /// The bridge's DEFAULT_GROUP_COLOR (bridge/src/server/kinds.ts), the palette's Gray.
     static let defaultColor = "#8e8e93"
@@ -32,6 +36,66 @@ nonisolated extension TabGroup {
         tabIds = try c.decode([String].self, forKey: .tabIds)
         windowId = (try? c.decodeIfPresent(String.self, forKey: .windowId)) ?? nil
         parentId = (try? c.decodeIfPresent(String.self, forKey: .parentId)) ?? nil
+        source = TerminalSource.clean((try? c.decodeIfPresent(String.self, forKey: .source)) ?? nil)
+        canNest = (try? c.decodeIfPresent(Bool.self, forKey: .canNest)) ?? nil
+    }
+}
+
+/// `source` on tabs and groups: which terminal holds them. Tabs move only between groups of one source.
+nonisolated enum TerminalSource {
+    static let iterm2 = "iterm2", tmux = "tmux", pty = "pty"
+
+    /// A short printable id, else nil. An unknown newer source is kept: comparing two of them still works.
+    static func clean(_ raw: String?) -> String? {
+        guard let s = raw, !s.isEmpty, s.count <= 32,
+              s.unicodeScalars.allSatisfy({ $0.value > 0x20 && $0.value < 0x7f }) else { return nil }
+        return s
+    }
+
+    /// A terminal's display name: printable, at most 40 characters, else nil.
+    static func cleanName(_ raw: String?) -> String? {
+        guard let s = raw?.trimmingCharacters(in: .whitespaces), !s.isEmpty, s.count <= 40,
+              s.unicodeScalars.allSatisfy({ $0.value >= 0x20 && $0.value != 0x7f && !CharacterSet.controlCharacters.contains($0) }) else { return nil }
+        return s
+    }
+
+    /// Missing on either side reads as a match: an older bridge decides, and refuses with a sentence.
+    static func same(_ a: String?, _ b: String?) -> Bool { a == nil || b == nil || a == b }
+
+    /// A quiet label for a tab's terminal, only when the machine has tabs from more than one source.
+    /// Then a user sees why a move into another terminal's group is refused. Nil on a one-source machine.
+    static func label(for tab: TermTab, in tabs: [TermTab]) -> String? {
+        guard let s = clean(tab.source), Set(tabs.compactMap { clean($0.source) }).count > 1 else { return nil }
+        if let name = tab.terminal { return name }
+        switch s {
+        case iterm2: return "iTerm2"
+        case tmux: return "tmux"
+        case pty: return "Other terminal"
+        default: return nil
+        }
+    }
+}
+
+/// What the group pickers offer, kept pure so ios/Tests/Protocol checks it.
+nonisolated enum GroupRules {
+    /// The groups a tab can move into: only those of its own terminal source.
+    static func moveTargets(for tab: TermTab, in groups: [TabGroup]) -> [TabGroup] {
+        groups.filter { TerminalSource.same(tab.source, $0.source) }
+    }
+
+    /// The group's source nests one level: its own `canNest`, else the machine's `groups.nest` (older bridges).
+    static func canNest(_ group: TabGroup, features: Set<String>) -> Bool {
+        group.canNest ?? features.contains(BridgeFeature.groupsNest)
+    }
+
+    /// Where a group can be nested: top-level groups of its window and source, never itself, and only
+    /// when it has no sub-groups of its own (one level deep). Empty when its source cannot nest.
+    static func nestTargets(for g: TabGroup, in groups: [TabGroup], features: Set<String>) -> [TabGroup] {
+        guard canNest(g, features: features), !groups.contains(where: { $0.parentId == g.id }) else { return [] }
+        return groups.filter {
+            $0.id != g.id && $0.id != g.parentId && $0.parentId == nil && $0.windowId == g.windowId
+                && TerminalSource.same(g.source, $0.source) && canNest($0, features: features)
+        }
     }
 }
 
@@ -140,6 +204,12 @@ nonisolated struct TermTab: Codable, Identifiable, Hashable, Sendable {
     var windowId: String?
     var index: Int
     var sessions: [TermSession]
+    /// The terminal source that holds the tab: "iterm2", "tmux" or "pty". Nil from older bridges.
+    var source: String? = nil
+    /// False: the bridge cannot raise this tab on the computer, so "Show on" is hidden. Nil (older bridges) = true.
+    var canFocus: Bool? = nil
+    /// The terminal app the tab is shown in ("Ghostty", "Windows Terminal"), from newer bridges.
+    var terminal: String? = nil
 
     var primary: TermSession? { sessions.first }
 
@@ -154,6 +224,26 @@ nonisolated struct TermTab: Codable, Identifiable, Hashable, Sendable {
         sessions.compactMap(\.claude).filter { $0.status != nil }
             .max { ($0.status?.priority ?? 0) < ($1.status?.priority ?? 0) }
     }
+}
+
+nonisolated extension TermTab {
+    /// The fields before `source` and `canFocus` decode exactly as before. The new ones are tolerant:
+    /// a wrong type reads as absent and never fails the tree.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = try c.decode(String.self, forKey: .title)
+        groupId = try c.decodeIfPresent(String.self, forKey: .groupId)
+        windowId = try c.decodeIfPresent(String.self, forKey: .windowId)
+        index = try c.decode(Int.self, forKey: .index)
+        sessions = try c.decode([TermSession].self, forKey: .sessions)
+        source = TerminalSource.clean((try? c.decodeIfPresent(String.self, forKey: .source)) ?? nil)
+        canFocus = (try? c.decodeIfPresent(Bool.self, forKey: .canFocus)) ?? nil
+        terminal = TerminalSource.cleanName((try? c.decodeIfPresent(String.self, forKey: .terminal)) ?? nil)
+    }
+
+    /// The bridge can raise this tab on the computer ("Show on <machine>").
+    var focusable: Bool { canFocus ?? true }
 }
 
 nonisolated struct Tree: Codable, Hashable, Sendable {
@@ -253,6 +343,8 @@ nonisolated enum BridgeFeature {
     static let prompts = "prompts"
     /// `replies`: Claude's answers in a tab as source text, for the copy view.
     static let replies = "replies"
+    /// Every connected terminal source has tab groups, the PTY holders included (Ghostty, Terminal …).
+    static let groupsAny = "groups.any"
     /// Prompt alerts carry the tool, the command preview and the prompt hash, and a notification Yes is
     /// bound to that hash (`via: "push"`). Security audit finding 2.
     static let pushPrompt = "push.prompt"
@@ -1528,7 +1620,37 @@ nonisolated struct ErrReply: Decodable, Sendable {
     var error: String?
     var message: String?
     var code: String?
-    var text: String { message ?? error ?? code ?? "Unknown error" }
+    /// The bridge's sentence. A bare code (no sentence, or the code sent as the sentence) reads as a plain one.
+    var text: String {
+        let sentence = [message, error].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty }
+        if let sentence, TerminalErrors.sentence(code: sentence) == nil { return sentence }
+        return TerminalErrors.sentence(code: sentence ?? code) ?? sentence ?? code ?? "Unknown error"
+    }
+}
+
+/// Terminal capability errors (`err.code`): the bridge sends a sentence, these name the alert and
+/// cover a reply without one. Never shown as a raw code.
+nonisolated enum TerminalErrors {
+    static let unsupported = "E_UNSUPPORTED", sourceMismatch = "E_SOURCE_MISMATCH", notFound = "E_NOT_FOUND"
+
+    /// The alert's title for a failed request: nil keeps the general one.
+    static func title(code: String?) -> String? {
+        switch code {
+        case unsupported, sourceMismatch: "Can't do that here"
+        case notFound: "Already gone"
+        default: nil
+        }
+    }
+
+    /// A plain sentence for a capability code, nil for anything else.
+    static func sentence(code: String?) -> String? {
+        switch code {
+        case unsupported: "This terminal can't do that."
+        case sourceMismatch: "That tab and that group are in different terminals, so it can't move there."
+        case notFound: "That tab or group is not there anymore."
+        default: nil
+        }
+    }
 }
 
 nonisolated struct Empty: Decodable, Sendable {}
@@ -1542,6 +1664,13 @@ nonisolated enum TermKey: String, Codable, Sendable, CaseIterable {
 }
 
 /// Every request the phone can send. Encoded flat: `{t, id, ...fields}`.
+/// The push key pair a direct (v1) phone sends with `push.register`: b64url without padding of the
+/// 32-byte pushEncKey and the 16-byte room. The bridge seals that machine's alerts with it.
+nonisolated struct PushSeal: Sendable, Equatable {
+    var key: String
+    var room: String
+}
+
 nonisolated enum ClientRequest: Sendable {
     case pair(name: String, keys: PairKeys, mac: String)
     /// `scope` "watch": signed with the watch key, the bridge limits the connection to watch actions.
@@ -1623,7 +1752,8 @@ nonisolated enum ClientRequest: Sendable {
     case agentBriefGet
     case tokenRefresh
     case ping
-    case pushRegister(token: String, kind: String)
+    /// `seal`: a direct machine's push key pair (docs/attention.md section 3). Sent only with kind "alert".
+    case pushRegister(token: String, kind: String, seal: PushSeal? = nil)
     case pushUnregister(kind: String?)
     /// `action` is "clipboard.get" or "screenshot".
     case macChallenge(action: String)
@@ -1737,7 +1867,8 @@ nonisolated enum ClientRequest: Sendable {
         case let .stt(audio, format): ["audio": audio, "format": format]
         case let .agentHistory(before, limit):
             (["before": before, "limit": limit.map { min(200, max(1, $0)) }] as [String: Any?]).compactMapValues { $0 }
-        case let .pushRegister(token, kind): ["token": token, "kind": kind]
+        case let .pushRegister(token, kind, seal):
+            if kind == "alert", let seal { ["token": token, "kind": kind, "seal": ["key": seal.key, "room": seal.room]] } else { ["token": token, "kind": kind] }
         case let .pushUnregister(kind): kind.map { ["kind": $0] } ?? [:]
         case let .macChallenge(action): ["action": action]
         case let .macClipboardSet(text): ["text": text]

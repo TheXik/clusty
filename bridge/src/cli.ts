@@ -1,6 +1,5 @@
 // clusty (alias: pajama) serve | pair | devices [ls|rm <id>] | install | account | usage | hooks
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import readline from "node:readline/promises";
 import tls from "node:tls";
@@ -19,16 +18,19 @@ import type { Device } from "./server/devices.ts";
 import { BridgeServer } from "./server/server.ts";
 import { installHost } from "./takeover/install.ts";
 import { cliRequest } from "./takeover/link.ts";
-import { selfArgv, WORK_DIR } from "./runtime.ts";
 import { tailscaleSelf } from "./server/tailscale.ts";
 import { ensureCert } from "./server/tls.ts";
 import { wantsHelp } from "./help.ts";
 
 
 function usage(code = 1): never {
-  console.log(`First time? Keep \`clusty serve\` running, then run \`clusty pair\` and scan the QR with the Clusty app.
+  console.log(`First time? Run \`clusty setup\`: it sets up your terminal, starts the bridge and shows the pairing QR.
 
 usage:
+  clusty setup [--yes] [--mode any|iterm2|tmux] [--no-pair] [--no-service]
+                               guided setup: picks the mode for your terminal, installs the shims and
+                               the hooks of the agent CLIs it finds, starts the bridge at login, pairs
+                               (--yes takes every default, safe to run again)
   clusty serve                 run the bridge (through the Clusty relay, plus direct WSS on the
                                Tailscale IP when Tailscale is up)
   clusty pair [--show-url] [--direct]
@@ -38,6 +40,8 @@ usage:
   clusty devices rm <id>       revoke a device
   clusty kill                  revoke ALL devices, cancel pairing, stop the bridge
   clusty install               write the LaunchAgent plist (does not load it)
+  clusty tmux-server           start the bridge's tmux server with Clusty's own tmux config
+                               (clusty-tmux.service runs it, never reads ~/.tmux.conf)
   clusty account list          list Claude and Codex accounts (main is ~/.claude and ~/.codex)
   clusty account add <id> [--label <text>] [--provider claude|codex]
                                create ~/.claude-accounts/<id> with the usage status line, or a Codex home
@@ -50,13 +54,19 @@ usage:
                                Pajama's status hooks only (backup first): Claude settings.json,
                                Codex $CODEX_HOME/hooks.json, agy ~/.gemini/config/hooks.json,
                                Gemini CLI ~/.gemini/settings.json, OpenCode plugins/clusty-status.js
-  clusty run [--] <agent> [args]
-                               run an agent CLI in any terminal so the phone sees it (the shims do this)
+  clusty run [--group <name>] [--] <agent> [args]
+                               run an agent CLI in any terminal so the phone sees it (the shims do this),
+                               --group (or env CLUSTY_GROUP) puts it in that tab group, created if missing
+  clusty config backend [iterm2|tmux|pty|auto]
+                               show or set which terminal the bridge reads (restart the bridge to switch)
   clusty attach <id>           join a running session from another terminal (Ctrl-\ detaches)
   clusty ls                    list running sessions
   clusty shims install|uninstall|status [--shell zsh,bash,fish]
                                shell functions for claude, codex, gemini, agy, cursor-agent, aider,
                                opencode and amp in your rc files (marker block, backup first)
+  clusty away [--lid] [--for 2h]
+                               keep the computer awake while you are away (--lid: also with the lid
+                               closed, asks for the admin password on macOS). away off | away status
   clusty doctor                check node, the bridge, shims, hooks and the network, print fixes
   clusty takeover install [--user-data-dir <dir>]
                                copy Clusty Takeover into ~/.pajama/takeover, pin the phones' keys, write the
@@ -461,38 +471,12 @@ function agentHooksCmd(sub: string, provider: string, id: string | undefined): v
   }
 }
 
-function xml(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
-function install(): void {
-  // node + cli.ts in a checkout, the binary alone when compiled.
-  const argv = [...selfArgv("cli"), "serve"];
-  const node = argv[0]!;
-  const plistPath = path.join(os.homedir(), "Library/LaunchAgents", `${LABEL}.plist`);
+async function install(): Promise<void> {
+  // The same plist `clusty setup` writes and loads: node + cli.ts in a checkout, the binary alone when compiled.
+  const { currentLaunchAgent, launchAgentPath } = await import("./setup.ts");
+  const plistPath = launchAgentPath();
   ensureDir(paths.logs);
-  const pathEnv = [path.dirname(node), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"].join(":");
-  const plist = `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>${LABEL}</string>
-  <key>ProgramArguments</key>
-  <array>
-${argv.map((a) => `    <string>${xml(a)}</string>`).join("\n")}
-  </array>
-  <key>WorkingDirectory</key><string>${xml(WORK_DIR)}</string>
-  <key>EnvironmentVariables</key>
-  <dict><key>PATH</key><string>${xml(pathEnv)}</string></dict>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>ThrottleInterval</key><integer>10</integer>
-  <key>ProcessType</key><string>Interactive</string>
-  <key>StandardOutPath</key><string>${xml(path.join(paths.logs, "launchd.out.log"))}</string>
-  <key>StandardErrorPath</key><string>${xml(path.join(paths.logs, "launchd.err.log"))}</string>
-</dict>
-</plist>
-`;
+  const plist = currentLaunchAgent();
   fs.mkdirSync(path.dirname(plistPath), { recursive: true });
   fs.writeFileSync(plistPath, plist, { mode: 0o644 });
   console.log(`Wrote ${plistPath} (not loaded).`);
@@ -546,7 +530,30 @@ switch (cmd) {
   case "serve": await serve(); break;
   case "pair": await pair(rest.includes("--show-url"), rest.includes("--direct")); break;
   case "devices": await devices(rest); break;
-  case "install": install(); break;
+  case "install": await install(); break;
+  case "tmux-server": {
+    // clusty-tmux.service runs this: the bridge's tmux server with the socket and the config the
+    // bridge itself uses (Clusty's pajama.conf by default), never the user's ~/.tmux.conf.
+    const cfg = loadConfig();
+    const { TmuxBackend } = await import("./tmux/backend.ts");
+    try {
+      await new TmuxBackend({ socket: cfg.tmuxSocket, config: cfg.tmuxConf, bin: cfg.tmuxBin }).run(["new-session", "-d", "-s", "main"]);
+    } catch (e) { console.error(`clusty tmux-server: ${(e as Error).message}`); process.exitCode = 1; }
+    break;
+  }
+  case "config": { const { configCmd } = await import("./backendcmd.ts"); process.exitCode = configCmd(rest); break; }
+  case "setup": {
+    const { setupCmd } = await import("./setup.ts");
+    try {
+      process.exitCode = await setupCmd(rest, {
+        pair: () => pair(false, false),
+        hooks: (args) => hooksCmd(args),
+        bridgeUp: bridgeLikelyUp,
+        pairedCount: () => new DeviceRegistry().liveIds().size,
+      });
+    } catch (e) { console.error(`clusty setup: ${(e as Error).message}`); process.exitCode = 1; }
+    break;
+  }
   case "account": account(rest); break;
   case "usage": usageCmd(rest); break;
   case "hooks": hooksCmd(rest); break;
@@ -557,6 +564,11 @@ switch (cmd) {
     break;
   }
   case "takeover": await takeoverCmd(rest); break;
+  case "away": {
+    const { awayCmd } = await import("./away.ts");
+    try { process.exitCode = await awayCmd(rest); } catch (e) { console.error(`clusty away: ${(e as Error).message}`); process.exitCode = 1; }
+    break;
+  }
   case "kill": {
     // Relay rooms are deleted after the local revoke and stop: the kill switch never waits on the network first.
     const relayDevs = new DeviceRegistry().devices.filter((d) => d.relay);

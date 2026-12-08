@@ -14,7 +14,11 @@
 <meta property="og:description" content="How to set up Clusty: pairing, notifications, Apple Watch, Claude Code, Codex and Gemini CLI hooks, server health checks, Tailscale direct mode and self-hosting the relay.">
 <meta property="og:url" content="https://clusty.lukashellesch.com/docs/">
 <meta property="og:image" content="https://clusty.lukashellesch.com/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Clusty: your terminals and AI agents, in your pocket. A smiling cloud beside an iPhone listing terminal tabs and an Apple Watch asking to approve a command.">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image:alt" content="Clusty: your terminals and AI agents, in your pocket. A smiling cloud beside an iPhone listing terminal tabs and an Apple Watch asking to approve a command.">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#070b14" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/favicon.png" type="image/png">
@@ -54,17 +58,17 @@
   </div>
 </section>
 
-<section class="page-section">
+<div class="page-section">
   <div class="wrap docs">
-    <nav class="toc" aria-label="On this page"><b>On this page</b><a href="#getting-started">Getting started</a><a href="#pairing">Pairing</a><a href="#notifications">Notifications</a><a href="#apple-watch">Apple Watch</a><a href="#agents">Agents</a><a href="#health">Server health checks</a><a href="#android">Android beta</a><a href="#tailscale">Tailscale direct mode</a><a href="#cloud">Hosted relay</a><a href="#self-host">Self-hosting the relay</a><a href="#troubleshooting">Troubleshooting</a></nav>
+    <nav class="toc" aria-label="On this page"><b>On this page</b><a href="#getting-started">Getting started</a><a href="#setup">clusty setup</a><a href="#terminals">Terminals</a><a href="#pairing">Pairing</a><a href="#notifications">Notifications</a><a href="#apple-watch">Apple Watch</a><a href="#agents">Agents</a><a href="#away">Away mode</a><a href="#health">Server health checks</a><a href="#android">Android beta</a><a href="#tailscale">Tailscale direct mode</a><a href="#cloud">Hosted relay</a><a href="#self-host">Self-hosting the relay</a><a href="#troubleshooting">Troubleshooting</a></nav>
     <article class="prose">
 
       <h2 id="getting-started">Getting started</h2>
       <p>Clusty has three parts. The <b>bridge</b> runs on your computer and talks to your terminals. The <b>app</b> runs on your iPhone, Apple Watch or Android phone. The <b>relay</b> passes encrypted messages between them, so they do not need to be on the same network.</p>
       <ol>
         <li>Install the bridge: <code>curl -fsSL https://<span data-domain>clusty.lukashellesch.com</span>/install.sh | sh</code></li>
-        <li>Install the app: the TestFlight beta on iPhone, which brings the watch app, or the beta APK on Android.</li>
-        <li>Run <code>clusty serve</code> and keep it running. In a second terminal run <code>clusty pair</code>, scan the QR code and type the 6-digit code.</li>
+        <li>Run <code>clusty setup</code>. It sets up your terminal and your agents, starts the bridge at login and shows the pairing QR.</li>
+        <li>Install the app (the TestFlight beta on iPhone, which brings the watch app, or the beta APK on Android), scan the QR code and type the 6-digit code.</li>
       </ol>
       <p>The <a href="/install/">install page</a> has the exact commands for each system. Clusty is in public beta and free, the hosted relay included.</p>
       <p>"Pajama" is Clusty's former code name. It still shows up in <code>tmux -L pajama</code> and in the settings folder <code>~/.pajama</code>.</p>
@@ -72,9 +76,60 @@
         <thead><tr><th>Part</th><th>Beta today</th><th>Coming later</th></tr></thead>
         <tbody>
           <tr><td>Phone and watch</td><td>iPhone with iOS 26 and Apple Watch with watchOS 26 through TestFlight, Android 9 or later as an APK</td><td>App Store, Google Play</td></tr>
-          <tr><td>Computer</td><td>macOS with iTerm2, Linux with tmux, Windows through WSL2, any terminal through <code>clusty run</code>, the signed Clusty Mac app</td><td>Native Windows, Homebrew</td></tr>
+          <tr><td>Computer</td><td>macOS, Linux and Windows through WSL2, in any terminal. iTerm2 and tmux are read natively, see <a href="#terminals">Terminals</a>. The signed Clusty Mac app</td><td>Native Windows, Homebrew</td></tr>
         </tbody>
       </table>
+
+      <h2 id="setup">clusty setup</h2>
+      <p>One command from a fresh install to a paired phone. Run it in the terminal you work in, so it can see which one that is:</p>
+      <div class="code"><pre><code><span class="dim">$ </span>clusty setup</code></pre></div>
+      <ol>
+        <li><b>Mode.</b> It detects your system, terminal, login shell and agent CLIs, then suggests a mode: <b>iTerm2</b> when you run it inside iTerm2 on a Mac, <b>tmux</b> on a Linux machine without a display, <b>Any terminal</b> everywhere else. It saves the choice with <code>clusty config backend</code>, and in iTerm2 mode it checks that the Python API is on.</li>
+        <li><b>Shell shims</b> for your login shell (zsh, bash or fish), with a backup of the rc file first. Open a new terminal tab, or run <code>exec $SHELL</code>, so the shell picks them up.</li>
+        <li><b>Status hooks</b> for each agent CLI it finds: Claude Code, Codex, Gemini CLI, agy and OpenCode, plus the shared hook copy aider needs. Each settings file gets a backup first.</li>
+        <li><b>Start at login</b>, after asking: on macOS it writes and loads the LaunchAgent, on Linux it runs <code>systemctl --user enable --now</code> and tells you about <code>loginctl enable-linger</code>. In WSL without systemd it explains how to keep <code>clusty serve</code> running instead.</li>
+        <li><b>Pairing.</b> It waits for the bridge, then shows the same QR as <code>clusty pair</code>.</li>
+        <li><b>Away mode.</b> It offers <a href="#away">clusty away</a>, then prints what to do next.</li>
+      </ol>
+      <p>Every step checks first and says "nothing changed" when it is already right, so running it again is safe. Every change names the file it touched.</p>
+      <table>
+        <thead><tr><th>Flag</th><th>What it does</th></tr></thead>
+        <tbody>
+          <tr><td><code>--yes</code></td><td>Takes every default without asking. Away mode stays off.</td></tr>
+          <tr><td><code>--mode any|iterm2|tmux</code></td><td>Picks the mode instead of the suggested one. iTerm2 is macOS only.</td></tr>
+          <tr><td><code>--no-service</code></td><td>Does not touch the LaunchAgent or the systemd units.</td></tr>
+          <tr><td><code>--no-pair</code></td><td>Skips pairing. Run <code>clusty pair</code> later.</td></tr>
+        </tbody>
+      </table>
+      <p>Each step is also its own command: <code>clusty shims install</code>, <code>clusty hooks install</code>, <code>clusty install</code> (writes the LaunchAgent without loading it), <code>clusty serve</code> and <code>clusty pair</code>. The <a href="/install/#manual">install page</a> lists them by system.</p>
+
+      <h2 id="terminals">Terminals</h2>
+      <p>Clusty reads two terminals natively: <b>iTerm2</b> through its Python API, and <b>Clusty's own tmux server</b> (<code>tmux -L pajama</code>). Every other terminal works through Clusty's session holders: the shims start each agent CLI through <code>clusty run</code>, which keeps the session in a small holder that both your terminal and your phone attach to. Any other program shows up with <code>clusty run &lt;command&gt;</code>.</p>
+      <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>Terminal</th><th>What shows on the phone</th><th>Groups</th><th>Show on computer</th><th>Rename from the phone</th></tr></thead>
+        <tbody>
+          <tr><td>iTerm2 (macOS)</td><td>Every tab and split</td><td>iTerm2's own tab groups, one level of nesting</td><td>Yes, the exact tab</td><td>Shows in iTerm2</td></tr>
+          <tr><td>tmux, Clusty's server (macOS and Linux)</td><td>Every window and pane</td><td>tmux sessions, also on the computer, no nesting</td><td>Yes, in attached clients</td><td>Shows as the window name</td></tr>
+          <tr><td>Terminal.app</td><td>Agents through the shims, anything through <code>clusty run</code></td><td>Clusty groups</td><td>Yes, the exact tab</td><td>Shows as the tab title</td></tr>
+          <tr><td>Ghostty</td><td>Same</td><td>Clusty groups</td><td>macOS: brings Ghostty to the front. Linux: no</td><td>Shows as the title</td></tr>
+          <tr><td>Warp</td><td>Same</td><td>Clusty groups</td><td>Brings Warp to the front</td><td>Shows as the title</td></tr>
+          <tr><td>Kitty</td><td>Same</td><td>Clusty groups</td><td>macOS: brings Kitty to the front. Linux: no</td><td>Shows as the title</td></tr>
+          <tr><td>WezTerm</td><td>Same</td><td>Clusty groups</td><td>macOS: brings WezTerm to the front. Linux: no</td><td>Shows as the title</td></tr>
+          <tr><td>Alacritty</td><td>Same</td><td>Clusty groups</td><td>macOS: brings Alacritty to the front. Linux: no</td><td>Shows as the title</td></tr>
+          <tr><td>VS Code and Cursor</td><td>Same</td><td>Clusty groups</td><td>macOS: brings the app to the front. Linux: no</td><td>Shows as the title</td></tr>
+          <tr><td>GNOME Terminal and Konsole</td><td>Same</td><td>Clusty groups</td><td>No</td><td>Shows as the title</td></tr>
+          <tr><td>Windows Terminal (WSL2)</td><td>Same, Ubuntu tabs only</td><td>Clusty groups</td><td>No</td><td>Shows as the title</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <ul>
+        <li><b>iTerm2:</b> needs Enable Python API under Settings, General, Magic. The shims step aside here, so nothing shows up twice.</li>
+        <li><b>tmux:</b> only Clusty's own server shows up, your usual tmux server stays private. Inside it the shims step aside too.</li>
+        <li><b>Any other terminal:</b> a plain shell does not show up, only what you start through the shims or <code>clusty run</code>. Clusty groups work in every terminal: the bridge keeps them, with one level of nesting, and shows them on the phone, while the terminal itself stays as it is. <code>clusty run --group &lt;name&gt;</code> or <code>CLUSTY_GROUP=&lt;name&gt;</code> starts a session right in a group. A tab can move only into a group of the same terminal source. Where "Show on computer" is not available, the phone hides it.</li>
+        <li><b>Windows Terminal:</b> only Ubuntu (WSL2) tabs show up, PowerShell and cmd tabs do not.</li>
+        <li><b>A shell without shims</b> (not zsh, bash or fish): start agents with <code>clusty run claude</code> and so on.</li>
+      </ul>
 
       <h2 id="pairing">Pairing</h2>
       <p>Pairing links one phone to one computer. Run it on the computer:</p>
@@ -98,7 +153,6 @@
         <li><b>A task finished</b>, with the tab number, when an agent is done.</li>
       </ul>
       <p>The wording is fixed on purpose. Tab titles can be set by any program, and screen text can hold secrets, so neither goes to your lock screen or through Apple's push service. Tap the notification and the app opens that tab, where you see the real title once your phone is unlocked.</p>
-      <p><b>Approving Claude from a notification.</b> When Claude asks for permission, the notification shows the tool and the start of the command. A <b>Yes</b> button appears only for read-only steps (reading or searching files) and only if <b>Answer Claude prompts from watch</b> is turned on in Clusty's settings. Everything else says "Open Clusty to approve", so you always see the full command before anything runs.</p>
       <p>Push notifications go through the <a href="#cloud">hosted relay</a> to iPhone and Apple Watch. The Android beta has no push notifications yet. To keep your lock screen quiet, Clusty sends at most a few alerts a minute and never the same alert for one tab twice within a minute.</p>
 
       <h2 id="apple-watch">Apple Watch</h2>
@@ -122,11 +176,31 @@
       <div class="code"><pre><code><span class="dim">$ </span>clusty hooks install --provider gemini</code></pre></div>
       <p>Codex skips new hooks until you trust them: start codex, run <code>/hooks</code> and trust the Clusty entries. <code>clusty hooks status</code> shows what is installed.</p>
       <h3>Any terminal app</h3>
-      <p>Not on iTerm2 or Clusty's tmux? <code>clusty run</code> wraps one command so the phone sees it, in any terminal:</p>
+      <p>Not on iTerm2 or Clusty's tmux? <code>clusty setup</code> sets this up, see <a href="#terminals">Terminals</a>. <code>clusty run</code> wraps one command so the phone sees it, in any terminal:</p>
       <div class="code"><pre><code><span class="dim">$ </span>clusty run claude</code></pre></div>
       <p><code>clusty shims install</code> does this for you. It adds small shell functions for claude, codex, gemini, agy, cursor-agent, aider, opencode and amp to your shell's rc file, with a backup first.</p>
       <h3>Starting an agent from your phone</h3>
       <p>The app can open a new tab and start Claude Code in a folder you pick. Clusty types the command into a fresh shell only, never into a program that is already running.</p>
+
+      <h2 id="away">Away mode</h2>
+      <p>A computer that sleeps cannot answer your phone. <code>clusty away</code> keeps it awake while you are away, so you can still check on your agents and answer them:</p>
+      <div class="code"><pre><code><span class="dim">$ </span>clusty away</code></pre></div>
+      <table>
+        <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+        <tbody>
+          <tr><td><code>clusty away</code></td><td>Stays awake until you turn it off. The screen may still turn off. Closing the lid still sleeps the computer.</td></tr>
+          <tr><td><code>clusty away --for 2h</code></td><td>Ends on its own after that time (90m, 2h, 1h30m, at most 7 days).</td></tr>
+          <tr><td><code>clusty away --lid</code></td><td>Also stays awake with the lid closed. Keep it plugged in and out of a bag.</td></tr>
+          <tr><td><code>clusty away status</code></td><td>Shows whether it is on and until when.</td></tr>
+          <tr><td><code>clusty away off</code></td><td>Ends it and gives the computer its normal sleep back.</td></tr>
+        </tbody>
+      </table>
+      <ul>
+        <li><b>macOS:</b> uses <code>caffeinate</code>. With <code>--lid</code> it runs <code>pmset -a disablesleep 1</code>, so it asks for your admin password once, and sets it back to 0 when away mode ends. On battery macOS may still sleep after a while.</li>
+        <li><b>Linux:</b> uses <code>systemd-inhibit</code> to block idle sleep, and with <code>--lid</code> the lid switch too.</li>
+        <li><b>WSL2:</b> keeps Windows awake through <code>powershell.exe</code>. With <code>--lid</code> it sets the lid action of the current power plan to do nothing and restores it when away mode ends.</li>
+      </ul>
+      <p>If the computer restarts while away mode is on, <code>clusty doctor</code> notices what is left over and <code>clusty away off</code> cleans it up.</p>
 
       <h2 id="health">Server health checks</h2>
       <p>This part is optional. Clusty does not run checks on its own. A checker you control writes a status file, and the bridge reads it and shows the result in the app's Server tab, on a watch complication and as a push when something fails.</p>
@@ -163,7 +237,7 @@
         <li>Works from any network your phone and your computer can reach the internet from.</li>
       </ul>
       <p>The relay only forwards messages that your phone and your bridge sealed with keys it never sees. It cannot read your terminals and cannot type into them. What it does see is listed in the <a href="/security/#relay">threat model</a>.</p>
-      <p>Some features need Tailscale direct mode for now: localhost preview, the voice assistant and sending files or photos from the phone to the computer. Typing, approvals, notifications and dictation work through the relay.</p>
+      <p>Two features need Tailscale direct mode for now: localhost preview and the voice assistant. Typing, approvals, notifications and dictation work through the relay.</p>
       <p>To turn the relay off and use Tailscale only, put <code>"relay": {"enabled": false}</code> in <code>~/.pajama/config.json</code>.</p>
 
       <h2 id="self-host">Self-hosting the relay</h2>
@@ -178,7 +252,7 @@
       <h2 id="troubleshooting">Troubleshooting</h2>
       <p>Run <code>clusty doctor</code> first. It checks the bridge, hooks and network and prints a fix for each problem. Install and pairing problems, such as a missing QR code or a code that does not match, are on the <a href="/install/#troubleshooting">install page</a>.</p>
       <h3>The app shows my computer as offline</h3>
-      <p>Check that the computer is awake and online and that <code>clusty serve</code> is running. On a Mac the bridge keeps the computer awake while your phone is connected, but it cannot wake a computer that is already asleep. In Tailscale direct mode, check that both devices show as connected in Tailscale.</p>
+      <p>Check that the computer is awake and online and that <code>clusty serve</code> is running. On a Mac the bridge keeps the computer awake while your phone is connected, but it cannot wake a computer that is already asleep. Before you leave, run <a href="#away">clusty away</a>. In Tailscale direct mode, check that both devices show as connected in Tailscale.</p>
       <h3>"Device must be paired again"</h3>
       <p>The device expired after 30 days without a connection, or it was removed. Pair it again.</p>
       <h3>A tab has no status chip</h3>
@@ -192,7 +266,7 @@
 
     </article>
   </div>
-</section>
+</div>
 
 </main>
 

@@ -39,6 +39,8 @@ final class MachineLink: Identifiable {
 
     /// `hello.machine.features` of the connected bridge ("accounts", "usage", …).
     var features: Set<String> = []
+    /// `hello.machine.os` ("darwin", "linux", "win32"). Nil before the first hello and from older bridges.
+    var os: String?
     /// ROUND8 B: `hello.machine.providers`, the agent CLIs installed there. Nil from an older bridge (Claude only).
     var providers: [ProviderInfo]?
     /// ROUND8 C: Yap Lord's brain on this machine (hello, agent.status, agent.brain replies) and the brains it offers.

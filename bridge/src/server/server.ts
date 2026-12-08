@@ -15,6 +15,7 @@ import type { TerminalBackend } from "../backend.ts";
 import { ITerm, isSafeId, type Tree } from "../iterm2/client.ts";
 import { TmuxBackend } from "../tmux/backend.ts";
 import { CompositeBackend, type SourceEntry } from "../terminal/composite.ts";
+import { TerminalError } from "../terminal/types.ts";
 import { PtyBackend } from "../pty/backend.ts";
 import { screenShowsDialog } from "../../../agent/src/tools.ts";
 import { isHexColor } from "../iterm2/color.ts";
@@ -49,7 +50,8 @@ import { checkDialogAnswer, promptInfo } from "./dialog.ts";
 import {
   checkClaudeOpts, claudeStartRefusal, claudeStateMatches, claudeTargetOk, isShellJob, DIALOG_ANSWER_COOLDOWN_MS, isExpect, SessionKinds, SessionLocks, type KindedTree,
 } from "./kinds.ts";
-import { ApnsClient, isPushToken, loadApnsConfig, PushManager, type PushKind, type RelayPushContent } from "./push.ts";
+import { ApnsClient, isPushToken, loadApnsConfig, parseSeal, PushManager, type PushKind, type RelayPushContent } from "./push.ts";
+import { AttentionBoard } from "./attention.ts";
 import { HookServer, mapToPane } from "../hooks/server.ts";
 import { hookSourceSha256 } from "../hooks/install.ts";
 import { sha256File, verifyAgentPeer, verifyPeer } from "../hooks/peer.ts";
@@ -260,6 +262,7 @@ export class BridgeServer {
   /** Each pane's last verified Claude conversation, for "Resume" in that same tab. */
   private lastClaude = new LastClaudeStore(path.join(paths.home, "last-claude.json"));
   private push: PushManager = new PushManager(null);
+  private attention: AttentionBoard | null = null;
   /** Per-device watch limits the iPhone registered (watch.policy.set) and its recent Claude folders. */
   private watchPolicy = new WatchPolicyStore();
   private screenshots: Screenshots | null = null;
@@ -322,7 +325,7 @@ export class BridgeServer {
     // "Any terminal" (PLAN.md): iTerm2 or tmux under their old ids, plus the Clusty PTY holders
     // under "pty-", merged into one backend. Everything below sees only the composite.
     const primary = this.cfg.backend === "tmux"
-      ? new TmuxBackend({ socket: this.cfg.tmuxSocket, config: this.cfg.tmuxConf, relistMs: this.cfg.relistMs, showsDialog: screenShowsDialog })
+      ? new TmuxBackend({ socket: this.cfg.tmuxSocket, config: this.cfg.tmuxConf, bin: this.cfg.tmuxBin, autostart: this.cfg.tmuxAutostart, relistMs: this.cfg.relistMs, showsDialog: screenShowsDialog })
       : this.cfg.backend === "iterm2" ? new ITerm(this.cfg.iterm2Socket, this.cfg.relistMs) : null;
     this.pty = this.cfg.backend === "pty" || this.cfg.ptySource ? new PtyBackend({ relistMs: this.cfg.relistMs, showsDialog: screenShowsDialog }) : null;
     const sources: SourceEntry[] = [
@@ -384,8 +387,9 @@ export class BridgeServer {
         push: (key, title, body) => this.push.alert(key, title, body),
       }, { sockPath: path.join(paths.home, "takeover.sock"), tokenPath: tokenFile(), extensionOrigin: extensionOrigin() });
     }
-    this.iterm.on("connected", () => this.broadcast({ t: "notice", level: "info", text: "iTerm2 connected" }));
-    this.iterm.on("disconnected", () => this.broadcast({ t: "notice", level: "warn", text: "iTerm2 disconnected" }));
+    // The composite names the source ("iTerm2", "tmux", "Clusty sessions").
+    this.iterm.on("connected", (label?: string) => this.broadcast({ t: "notice", level: "info", text: `${label ?? "Terminal"} connected` }));
+    this.iterm.on("disconnected", (label?: string) => this.broadcast({ t: "notice", level: "warn", text: `${label ?? "Terminal"} disconnected` }));
   }
 
   async start(): Promise<void> {
@@ -404,10 +408,19 @@ export class BridgeServer {
       if (fs.existsSync(this.cfg.tailscaleBin)) log.warn("direct mode off (Tailscale unavailable), relay only", { err: String((e as Error)?.message ?? e).slice(0, 160) });
       else log.info("phones connect through the relay");
     }
+    let tls: ReturnType<typeof ensureCert> | null = null;
     if (self) {
+      try {
+        tls = ensureCert(self.dnsName, self.ip);
+      } catch (e) {
+        // A missing openssl or a broken certificate turns direct mode off, never the relay with it.
+        if (!this.cfg.relay) throw e;
+        log.warn("direct mode off (no TLS certificate), relay only", { err: String((e as Error)?.message ?? e).slice(0, 200) });
+      }
+    }
+    if (self && tls) {
       this.ip = self.ip;
       this.dnsName = self.dnsName;
-      const tls = ensureCert(self.dnsName, self.ip);
       this.fp = tls.fp;
       this.tls = tls;
       // A preview cookie works only while its device is paired and only from that device's node.
@@ -432,6 +445,17 @@ export class BridgeServer {
     this.push.prune(this.devices.liveIds());
     // "A terminal needs you" carries the prompt read at send time (sealed), and binds a notification Yes to it.
     this.push.setPromptReader((sid) => this.iterm.freshScreenText(sid));
+    // The Mac bubble (Clusty.app reads attention.json, docs/attention.md). macOS only.
+    if (IS_MAC) {
+      this.attention = new AttentionBoard();
+      this.attention.setMachine(this.cfg.machineName);
+      this.attention.onFocus = (tabId) => {
+        audit("attention.focus", { tabId });
+        void this.iterm.focusTab(tabId).catch((e) => log.warn("bubble focus failed", { err: String((e as Error)?.message ?? e).slice(0, 120) }));
+      };
+      this.attention.watch();
+      this.push.setBoard(this.attention);
+    }
     this.screenshots = IS_MAC ? new Screenshots() : null;
     this.uploads.sweep();
     this.sweepTimer = setInterval(() => this.uploads.sweep(), 6 * 3600_000);
@@ -499,6 +523,7 @@ export class BridgeServer {
     this.keepAwake.stop();
     this.preview?.stop();
     this.push.stop();
+    this.attention?.stop();
     this.screenshots?.stop();
     this.takeover?.stop();
     this.voice.close();
@@ -853,9 +878,11 @@ export class BridgeServer {
       return;
     }
     this.onMessage(c, m).catch((e) => {
-      const msg = e instanceof ClientError ? e.message : String((e as Error)?.message ?? e).slice(0, 200);
-      if (!(e instanceof ClientError)) log.warn("request failed", { t: m.t, err: msg });
-      c.send({ t: "err", id: m.id, error: msg, ...(e instanceof ClientError && e.code ? { code: e.code } : {}) });
+      // Terminal capability errors (groups, moves, focus) carry a sentence for people plus a code.
+      const known = e instanceof ClientError || e instanceof TerminalError;
+      const msg = known ? e.message : String((e as Error)?.message ?? e).slice(0, 200);
+      if (!known) log.warn("request failed", { t: m.t, err: msg });
+      c.send({ t: "err", id: m.id, error: msg, ...(known && e.code ? { code: e.code } : {}) });
     });
   }
 
@@ -1296,9 +1323,12 @@ export class BridgeServer {
       case "push.register": {
         const kind: PushKind = m.kind === "liveactivity" ? "liveactivity" : m.kind === "alert" ? "alert" : (() => { throw new ClientError("kind must be alert or liveactivity"); })();
         if (!isPushToken(m.token)) throw new ClientError("token must be 64 to 200 hex characters");
-        this.push.register(c.deviceId!, kind, m.token);
-        audit("push.register", { deviceId: c.deviceId, kind, enabled: this.push.enabled });
-        return this.reply(c, m, { enabled: this.push.enabled });
+        // A seal (docs/attention.md section 3) makes this device's alerts sealed, so they can carry labels.
+        const seal = kind === "alert" && m.seal !== undefined ? parseSeal(m.seal) : null;
+        if (kind === "alert" && m.seal !== undefined && !seal) throw new ClientError("seal must be {key: 32 bytes, room: 16 bytes} in b64url");
+        this.push.register(c.deviceId!, kind, m.token, seal);
+        audit("push.register", { deviceId: c.deviceId, kind, enabled: this.push.enabled, sealed: !!seal });
+        return this.reply(c, m, { enabled: this.push.enabled, ...(kind === "alert" ? { sealed: this.push.sealedFor(c.deviceId!) } : {}) });
       }
       case "push.unregister": {
         const kind = m.kind === "alert" || m.kind === "liveactivity" ? m.kind : undefined;
@@ -1336,7 +1366,7 @@ export class BridgeServer {
   get machine(): { id: string; name: string; os: string; backend: string; features: string[]; desktopHost?: string; providers: ReturnType<typeof providersHello> } {
     // Full-desktop fallback: only while Screen Sharing listens, and only the bridge's own tailnet name.
     const desktopHost = this.dnsName && this.desktop?.available() ? this.dnsName : "";
-    return { ...this.machineRef, os: process.platform, backend: this.cfg.backend, ...(desktopHost ? { desktopHost } : {}), features: [...(desktopHost ? ["takeover.desktop"] : []), ...(IS_MAC ? ["mac.clipboard", "mac.open", "mac.screenshot", "keepAwake"] : []), "accounts", "usage", "resume", "replies", "push.prompt", "watch.policy", ...(this.iterm.nestedGroups ? ["groups.nest"] : []), ...(this.health?.available ? ["health"] : []), ...(this.takeover ? ["takeover"] : []), ...(typeof this.agent?.brief === "function" ? ["brief"] : []), ...(this.hooks?.listening ? ["hooks"] : []), ...(this.voice.available() ? ["voice"] : []), ...(keyFileProblem() === null ? ["stt"] : []), ...(hasPrompts() ? ["prompts"] : []), "providers"], providers: providersHello(installedProvidersCached()) };
+    return { ...this.machineRef, os: process.platform, backend: this.cfg.backend, ...(desktopHost ? { desktopHost } : {}), features: [...(desktopHost ? ["takeover.desktop"] : []), ...(IS_MAC ? ["mac.clipboard", "mac.open", "mac.screenshot", "keepAwake"] : []), "accounts", "usage", "resume", "replies", "push.prompt", "watch.policy", ...(this.iterm.nestedGroups ? ["groups.nest"] : []), ...(this.composite.groupsEverywhere ? ["groups.any"] : []), ...(this.health?.available ? ["health"] : []), ...(this.takeover ? ["takeover"] : []), ...(typeof this.agent?.brief === "function" ? ["brief"] : []), ...(this.hooks?.listening ? ["hooks"] : []), ...(this.voice.available() ? ["voice"] : []), ...(keyFileProblem() === null ? ["stt"] : []), ...(hasPrompts() ? ["prompts"] : []), "providers"], providers: providersHello(installedProvidersCached()) };
   }
 
   /**

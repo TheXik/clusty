@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Clusty: your terminals and AI agents on iPhone, Apple Watch and Android</title>
-<meta name="description" content="Clusty is an iPhone, Apple Watch and Android remote for the terminals and AI coding agents on your computer. See every tab, get a push when an agent waits, approve with Face ID or your Android fingerprint. Public beta, free and open source.">
+<title>Clusty: terminals and AI agents on iPhone, Watch and Android</title>
+<meta name="description" content="An iPhone, Apple Watch and Android remote for your terminals and AI coding agents. Get a push when an agent waits. Public beta, free and open source.">
 <meta name="page-type" content="software">
 <meta name="site-kind" content="software">
 <link rel="canonical" href="https://clusty.lukashellesch.com/">
@@ -14,13 +14,33 @@
 <meta property="og:description" content="An iPhone, Apple Watch and Android remote for Claude Code, Codex, Gemini CLI and every terminal tab on your computer. Public beta, free during the beta.">
 <meta property="og:url" content="https://clusty.lukashellesch.com/">
 <meta property="og:image" content="https://clusty.lukashellesch.com/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Clusty: your terminals and AI agents, in your pocket. A smiling cloud beside an iPhone listing terminal tabs and an Apple Watch asking to approve a command.">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image:alt" content="Clusty: your terminals and AI agents, in your pocket. A smiling cloud beside an iPhone listing terminal tabs and an Apple Watch asking to approve a command.">
 <meta name="theme-color" content="#4c8fe6" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0a1734" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="/favicon.png" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="preload" href="/assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/css/site.css">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Clusty",
+  "description": "An iPhone, Apple Watch and Android remote for your terminals and AI coding agents. Get a push when an agent waits. Public beta, free and open source.",
+  "url": "https://clusty.lukashellesch.com/",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "iOS 26, watchOS 26, Android 9, macOS, Linux, Windows (WSL2)",
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  }
+}
+</script>
 </head>
 <body>
 <!-- Deal: software. Hero: split, product UI on the brand sky. Nav nav-centre, footer footer-dark,
@@ -67,7 +87,7 @@
     </div>
 
     <div class="hero__stage">
-      <img class="hero__cloud" src="/assets/img/clusty-calm.webp" alt="Clusty, a smiling white cloud" width="720" height="499" fetchpriority="high">
+      <img class="hero__cloud" src="/assets/img/clusty-calm.webp" srcset="/assets/img/clusty-calm-480.webp 480w, /assets/img/clusty-calm.webp 720w" sizes="(max-width: 640px) 170px, (max-width: 1023px) 300px, 330px" alt="Clusty, a smiling white cloud" width="720" height="499" fetchpriority="high">
       <div class="hero__phone">
         <div class="phone" role="img" aria-label="The Clusty iPhone app listing five terminal tabs with their agent status">
           <div class="phone__screen">
@@ -342,7 +362,7 @@ Do you want to proceed?
         <li><span class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14"/></svg></span><div><h3>Open source</h3><p>Read the code on GitHub before you trust it, or run the relay yourself. The relay is AGPL licensed.</p><p><a class="link" href="/security/">Read the threat model</a></p></div></li>
       </ul>
       <div class="seen">
-        <div class="seen__box"><header><span>What the relay sees</span><span class="badge badge--plan">Sealed</span></header><pre aria-label="Encrypted bytes">9f3a c1e0 77b2 04de 5a91 e8c3 2f6b d0a4 13c9 8e57 b6f2 4a0d e19b 73c5 0f8a 2d64 c7e1 59b3 a80f 3e26 91dc 4b7a f05e 18c2 6d93 e4a7 2b10 85fc 7c39 d16e 0a5b f8c4 3172 9ea6 4cd8 b02f 6e15 a3c7 58f9 1d4e c62a 97b0 3f81 e5d2 0c6b 7a94 d3e8 25f1 b74c 0e9a 61d5 c83f 4ab2 96e7 1f0c d528 7e43 b9a1 05cf 62e8 a17d 3b96 f4c0 8d25 1e7b c9a3 56f0 2d84</pre></div>
+        <div class="seen__box"><header><span>What the relay sees</span><span class="badge badge--plan">Sealed</span></header><pre role="img" aria-label="Encrypted bytes">9f3a c1e0 77b2 04de 5a91 e8c3 2f6b d0a4 13c9 8e57 b6f2 4a0d e19b 73c5 0f8a 2d64 c7e1 59b3 a80f 3e26 91dc 4b7a f05e 18c2 6d93 e4a7 2b10 85fc 7c39 d16e 0a5b f8c4 3172 9ea6 4cd8 b02f 6e15 a3c7 58f9 1d4e c62a 97b0 3f81 e5d2 0c6b 7a94 d3e8 25f1 b74c 0e9a 61d5 c83f 4ab2 96e7 1f0c d528 7e43 b9a1 05cf 62e8 a17d 3b96 f4c0 8d25 1e7b c9a3 56f0 2d84</pre></div>
         <div class="seen__box seen__box--plain"><header><span>What your phone sees</span><span class="badge badge--on">Opened</span></header><pre><span class="acc">⏺</span> Bash(xcodebuild test -scheme Clusty)
  Do you want to proceed?
  ❯ 1. Yes
