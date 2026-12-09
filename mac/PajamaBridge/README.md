@@ -38,13 +38,37 @@ Updates: no Sparkle yet. TODO with the plan in docs/RELEASING.md ("Updates").
 - Island: a black shape at the top centre of the main screen, on every Space and over fullscreen apps.
   On a notch MacBook it wraps the camera notch over the menu bar (left ear = a tiny Clusty with the current mood,
   right ear = status dot). Without a notch it is a pill just under the menu bar (tiny Clusty, "Clusty", status dot).
-  Hover (0.25 s) or click opens it: Clusty's face as the state (calm = online, happy = phone connected,
-  thinking = starting, sleepy = stopped, angry = error, floating gently unless Reduce Motion is on), a title like
+  Hover (0.25 s) or click opens it: Clusty's face with his mood (see Clusty's mood below, floating gently unless
+  Reduce Motion is on), a title like
   "Clusty is online" with the phone count under it, one Start or Stop button, the Claude account with 5h and 7d meters,
   and a "Details" section (URL, port, uptime, Restart, Open window, the last 5 log lines), closed by default.
   It closes when the pointer leaves.
   It never takes focus and lets clicks through everywhere except over itself. It pulses when a device connects or
   disconnects and when the bridge stops on its own.
+- Roaming Clusty: a small Clusty with the bridge mood walks slowly along the edges of the screens, 20 to 60 pt in
+  from each edge, going around corners and never through the middle. He rests 3 to 10 s between walks, sometimes up to 20 s,
+  and every few minutes he fades out and comes back at an edge of another screen.
+  You can play with him. Hovering stops him and makes him happy. A click makes him wink and hop, three quick clicks
+  get love, and a double click opens the island. Drag him anywhere and let go: a fast throw glides on with a small
+  bounce and makes him excited, a gentle drop makes him happy, and he stays there for about 8 s.
+  A right click shows a small menu: "Clusty flies around", "Sleep for an hour" and "Open Clusty".
+  His face is his mood with short reactions on top, like the hackathon cloud. He gets excited when a phone
+  connects, shows a short cool, thinking or wink face now and then, and dozes off after 90 s without pointer
+  movement until the pointer moves again.
+  When the attention bubble shows, Clusty is surprised for a moment and flies into the bubble's mascot spot on the main screen.
+  He looks worried when a terminal waits and glad when an agent is done.
+  The panel lets clicks through everywhere except over his body and never takes focus.
+  With Reduce Motion he stays still next to the island. The motion timer runs only while he moves, a light 10 Hz
+  pointer check runs while he is shown.
+  Turn it off with "Clusty flies around" in the menu bar menu, Settings or his right click menu, or with the "Clusty flies" switch in the open island
+  (UserDefaults `roam`, on by default, `-roam NO` at launch).
+- Clusty's mood (island and roaming Clusty) comes from real signals, checked once a second, the first match wins.
+  The bridge crashed 3 times in a row: angry, the only way he gets angry. The bridge failed: confused for a minute,
+  then disappointed. Stopped: sleepy. Starting or restarting: thinking.
+  An agent waits for you (attention.json): surprised, scared after 2 minutes, confused with 3 or more waiting.
+  You are idle for 90 s or it is between 01:00 and 06:00: sleepy. An agent finished in the last minute: happy,
+  excited when several did. Claude 5h usage (~/.pajama/usage, the highest fresh one) above 80 %: scared, above 95 %: sad.
+  A phone is connected: happy. Otherwise calm. Moods without their own picture yet show the nearest of the six originals.
 - Claude account of the focused tab: while iTerm2 is frontmost, once a second the app asks iTerm2 for the focused
   session id (AppleScript, so macOS asks once to let "Clusty" control iTerm2) and matches it to a `claude`
   process of this user by ITERM_SESSION_ID. CLAUDE_CONFIG_DIR picks the folder (none means ~/.claude), and only the
@@ -56,7 +80,7 @@ Updates: no Sparkle yet. TODO with the plan in docs/RELEASING.md ("Updates").
 - Menu bar dot: gray stopped, orange starting or a recent TLS client error, green listening, blue with a count
   while devices are connected, red when the bridge exited on its own or could not start.
 - Settings: repo folder (default: the checkout the app was built from), open at login, start the bridge
-  when the app opens, show island (on), hide the Dock icon (on, the icon shows only while the full window is open).
+  when the app opens, show island (on), Clusty flies around (on), hide the Dock icon (on, the icon shows only while the full window is open).
 
 ## Permissions
 

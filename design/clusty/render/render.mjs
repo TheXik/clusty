@@ -17,7 +17,8 @@ await p.route('http://x/**', async r => {
   r.fulfill({ body: fs.readFileSync(f), contentType: ct });
 });
 await p.goto('http://x/'); await p.waitForFunction(() => window.ready, null, { timeout: 60000 });
-const moods = ['Calm','Happy','Sleepy','Thinking','Angry','Surprised'];
+// every emotion in ../source/emotions.json, saved as clusty-<lowercase name>.png
+const moods = JSON.parse(fs.readFileSync(path.join(ROOT, '..', 'source', 'emotions.json'), 'utf8')).map(e => e.name);
 for (const m of moods) console.log(m, JSON.stringify(await p.evaluate(n => bbox(n), 'Cloud_' + m)));
 const FW = +process.env.FW || 3.6, OY = +process.env.OY || 0;
 const save = (f, d) => fs.writeFileSync(path.join(OUT, f), Buffer.from(d.split(',')[1], 'base64'));

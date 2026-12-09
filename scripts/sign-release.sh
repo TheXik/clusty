@@ -8,7 +8,7 @@
 #       Downloads SHA256SUMS from the (draft) release, checks it, signs it, verifies the signature
 #       with the key that site/install.sh embeds, and uploads SHA256SUMS.sig. Never replaces an asset.
 #       --dist <dir>       compare every listed file found in <dir> (default <repo>/dist)
-#       --check-assets     also download every listed asset from the release and compare it
+#       --check-assets     also compare every listed asset with GitHub's stored sha256 digest (no download)
 #       --yes              do not ask before signing
 #       --allow-published  sign a release that is already published (an older, unsigned one)
 #   scripts/sign-release.sh --sign-file <file>
@@ -160,10 +160,20 @@ sign_release() {
   [ -z "$uncovered" ] || say "Note: these assets are not in SHA256SUMS, so install.sh never trusts them: $uncovered"
 
   if [ "$check_assets" = 1 ]; then
+    # GitHub stores a sha256 digest per asset. Compare against that instead of downloading: a download
+    # bumps the public download count, which should only count real users (Slack #clusty alerts).
+    # An asset without a digest is downloaded once as before.
+    gh api "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name == \"$tag\") | .assets[] | \"\(.name) \(.digest // \"\")\"" \
+      > "$tmp/digests" || die "could not read the asset digests of $tag"
     mkdir -p "$tmp/assets"
     while IFS= read -r line; do
       want="${line%% *}"
       name="${line##* }"
+      digest="$(awk -v n="$name" '$1 == n {print $2}' "$tmp/digests")"
+      if [ -n "$digest" ]; then
+        [ "$digest" = "sha256:$want" ] || die "the uploaded $name does not match SHA256SUMS (GitHub digest $digest)"
+        continue
+      fi
       gh release download "$tag" --repo "$repo" --pattern "$name" --dir "$tmp/assets" >/dev/null || die "could not download $name"
       [ "$(sum_of "$tmp/assets/$name")" = "$want" ] || die "the uploaded $name does not match SHA256SUMS"
       rm -f "$tmp/assets/$name"

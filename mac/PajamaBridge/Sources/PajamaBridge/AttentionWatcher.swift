@@ -38,6 +38,7 @@ final class AttentionWatcher {
         }
         DesktopPresence.shared.sample()
         BubbleController.shared.evaluate()
+        ClustyMood.shared.refresh()
     }
 
     private func reload(exists: Bool) {

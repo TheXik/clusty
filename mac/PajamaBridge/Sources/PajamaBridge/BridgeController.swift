@@ -68,6 +68,8 @@ final class BridgeController: ObservableObject {
     /// The last stderr lines of the current run, for the crash reason.
     private var stderrTail: [String] = []
     private var restartPolicy = RestartPolicy()
+    /// Crashes in a row since the last stable run or user start, for Clusty's mood.
+    var crashStreak: Int { restartPolicy.attempt }
     private var restartWork: DispatchWorkItem?
     private var listenedAt: Date?
     /// Each launch gets an id, so late pipe or exit events of an earlier run are ignored.

@@ -53,10 +53,10 @@ import {
 import { ApnsClient, isPushToken, loadApnsConfig, parseSeal, PushManager, type PushKind, type RelayPushContent } from "./push.ts";
 import { AttentionBoard } from "./attention.ts";
 import { HookServer, mapToPane } from "../hooks/server.ts";
-import { hookSourceSha256 } from "../hooks/install.ts";
+import { HOOK_SOURCE, hookSourceSha256, installHookCopy } from "../hooks/install.ts";
 import { sha256File, verifyAgentPeer, verifyPeer } from "../hooks/peer.ts";
 // ROUND8 B: Codex and agy tabs next to Claude.
-import { agentHookScript, agentHookSha256 } from "../hooks/agent-install.ts";
+import { AGENT_HOOK_SOURCE, agentHookScript, agentHookSha256 } from "../hooks/agent-install.ts";
 import { AgentPanes } from "../providers/detect.ts";
 import { DEFAULT_PROVIDER, installedProvidersCached, isProviderId, PROVIDERS, providersHello, type ProviderId } from "../providers/registry.ts";
 import { TakeoverError, TakeoverManager } from "../takeover/manager.ts";
@@ -1681,7 +1681,19 @@ export class BridgeServer {
     // The installed copy must have the hash of this bridge's own hook source.
     const pin = hookSourceSha256();
     const agentPin = agentHookSha256();
-    if (sha256File(paths.hookScript) !== pin) log.warn("installed hook copy missing or outdated, events are refused until `pajama hooks install` runs again");
+    // An update changes the hook source, so a copy the user installed earlier would be refused until they
+    // ran `clusty hooks install` again. Refresh copies that exist (the agent settings point at these fixed
+    // paths and stay as they are). A missing copy means hooks were never installed: leave that to setup.
+    for (const [file, sha, source] of [[paths.hookScript, pin, HOOK_SOURCE], [agentHookScript(), agentPin, AGENT_HOOK_SOURCE]] as const) {
+      if (!fs.existsSync(file) || sha256File(file) === sha) continue;
+      try {
+        installHookCopy(file, source);
+        log.info("hook copy refreshed for this bridge version", { file: path.basename(file) });
+      } catch (e) {
+        log.warn("hook copy refresh failed, events are refused until `clusty hooks install` runs again", { err: String((e as Error)?.message ?? e).slice(0, 120) });
+      }
+    }
+    if (sha256File(paths.hookScript) !== pin) log.warn("installed hook copy missing or outdated, events are refused until `clusty hooks install` runs again");
     const hooks = new HookServer({
       socketPath: paths.hookSock,
       // Codex and agy run agent-hook.mjs (its own pinned copy and argv), Claude claude-hook.mjs.

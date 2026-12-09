@@ -68,6 +68,22 @@ Two files in `~/.pajama` (0600, written to a temp file and renamed).
 - `seen`: items the user clicked, dismissed, or looked at (the focused iTerm2 session matched the item). Kept 30 minutes.
 - `focus`: the bubble's Show button. The bridge raises that tab (`focusTab`) when the nonce is new, `at` is under 10 s old and the tab is in an attention item.
 
+### Show
+
+What happens when the user presses Show (or clicks the bubble):
+
+1. Clusty.app writes the `focus` request into `desktop.json` at once, marks the item seen and hides the bubble.
+2. Clusty.app unhides and activates the terminal app the item came from (the name after ` · ` in `where`). It never launches an app that is not running. This is only a head start, so something happens even while the bridge is slow. A minimized window stays minimized at this point. Items that cannot be focused (`canFocus` false, no `tabId`) get only this step.
+3. The bridge sees the new nonce through a folder watch on `~/.pajama` (at once), with a 500 ms poll of `desktop.json` as the fallback.
+4. For an iTerm2 tab the bridge first calls the iTerm2 API (`activate_request`: select the tab, order the window front, activate). That call un-minimizes the window, but it does not make it key, and macOS may refuse the activation. So the bridge then runs AppleScript that finds the session by its tty and does, in this order: activate iTerm2, un-minimize the window, select the window, the tab and the session. The tab counts as shown when either step worked.
+
+Two AppleScript traps the script avoids, both seen live on a minimized window:
+
+- `repeat with w in windows` gives `item k of every window`, which is looked up again on every use. Once a window moves, `w` is another window. The script keeps the window by its id and the tab by its index before anything moves.
+- Selecting a window while iTerm2 is not the active app does not stick. Activating iTerm2 afterwards brings its old key window back on top. So the script activates first.
+
+`osascript` alone takes about 2 s on a busy Mac and un-minimizing waits for the animation, so the bridge gives it 10 s.
+
 ### The rule
 
 - The user is **at the Mac** when `desktop.json` is under 15 s old, `locked` is false and `idleS` is under 120.

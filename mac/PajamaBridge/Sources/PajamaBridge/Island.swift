@@ -105,6 +105,8 @@ final class IslandController {
     private var timer: Timer?
     private var hoverSince: Date?
     private var leftSince: Date?
+    /// Opened from elsewhere (a double click on the roaming Clusty): stays open until then without a hover.
+    private var holdOpenUntil = Date.distantPast
 
     var enabled: Bool { UserDefaults.standard.object(forKey: "showIsland") as? Bool ?? true }
     /// Test hook: `-islandPinned YES` keeps the island open.
@@ -192,7 +194,7 @@ final class IslandController {
             }
         } else {
             hoverSince = nil
-            if state.expanded {
+            if state.expanded, now >= holdOpenUntil {
                 if let l = leftSince {
                     if now.timeIntervalSince(l) > 0.3 { collapse(); leftSince = nil }
                 } else { leftSince = now }
@@ -204,6 +206,19 @@ final class IslandController {
         if state.expanded { collapse() } else { state.expanded = true }
         hoverSince = nil
         leftSince = nil
+    }
+
+    /// Opens the island for a few seconds, also while the pointer is elsewhere. Hovering keeps it open after that
+    /// as usual. With the island off it shows the full window instead.
+    func openBriefly(seconds: TimeInterval = 4) {
+        guard enabled, panel?.isVisible == true else {
+            WindowOpener.show()
+            return
+        }
+        state.expanded = true
+        hoverSince = nil
+        leftSince = nil
+        holdOpenUntil = Date().addingTimeInterval(seconds)
     }
 
     private func collapse() {
@@ -252,6 +267,7 @@ struct IslandShape: Shape {
 
 struct IslandView: View {
     @ObservedObject var bridge: BridgeController
+    @ObservedObject private var mood = ClustyMood.shared
     @ObservedObject var state: IslandState
     @ObservedObject var focus: FocusWatcher
     @State private var pulsing = false
@@ -347,7 +363,7 @@ struct IslandView: View {
     }
 
     private var tinyCloud: some View {
-        CloudFace(mood: bridge.mood, size: m.notch == nil ? 30 : 34, zoom: 1.45)
+        CloudFace(mood: mood.base, size: m.notch == nil ? 30 : 34, zoom: 1.45)
     }
 
     /// The status dot. Switching tabs never flashes anything here: the account shows only in the open island.
@@ -396,6 +412,7 @@ struct AccountTag: View {
 /// the Claude account with its usage, and the rest behind "Details".
 struct IslandPanelContent: View {
     @ObservedObject var bridge: BridgeController
+    @ObservedObject private var mood = ClustyMood.shared
     @ObservedObject var state: IslandState
     @ObservedObject var focus: FocusWatcher
     /// The hidden copy that only measures the height: no animation timers.
@@ -410,7 +427,11 @@ struct IslandPanelContent: View {
         VStack(alignment: .leading, spacing: 14) {
             header
             if let a = focus.account { account(a) }
-            detailsToggle
+            HStack(spacing: 0) {
+                detailsToggle
+                Spacer(minLength: 8)
+                RoamSwitch(roamer: RoamerController.shared)
+            }
             if state.detailsOpen {
                 details.transition(.opacity.combined(with: .offset(y: -4)))
             }
@@ -425,13 +446,13 @@ struct IslandPanelContent: View {
 
     private var header: some View {
         HStack(spacing: 14) {
-            CloudFace(mood: bridge.mood, size: 64, zoom: 1.3, floating: !measuring)
+            CloudFace(mood: mood.base, size: 64, zoom: 1.3, floating: !measuring)
                 .background {
                     Circle()
-                        .fill(bridge.mood.glow.opacity(0.32))
+                        .fill(mood.base.glow.opacity(0.32))
                         .frame(width: 70, height: 70)
                         .blur(radius: 18)
-                        .animation(.easeInOut(duration: 0.5), value: bridge.mood)
+                        .animation(.easeInOut(duration: 0.5), value: mood.base)
                 }
             VStack(alignment: .leading, spacing: 3) {
                 Text(bridge.moodTitle)

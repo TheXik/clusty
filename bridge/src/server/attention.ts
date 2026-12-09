@@ -72,6 +72,7 @@ export class AttentionBoard {
   private lastWritten = "";
   private lastNonce: string | null = null;
   private watching = false;
+  private dirWatcher: fs.FSWatcher | null = null;
   /** Raises a tab on the computer (the bubble's Show button). */
   onFocus: ((tabId: string) => void) | null = null;
 
@@ -140,12 +141,24 @@ export class AttentionBoard {
     }
   }
 
-  /** Follows desktop.json for Show requests (Clusty.app writes it at least every 5 s). */
+  /**
+   * Follows desktop.json for Show requests (Clusty.app writes it at least every 5 s). A folder watch
+   * reacts at once to Clusty's rename-into-place write. The 500 ms stat poll stays as the fallback for
+   * when the folder watch cannot start or misses an event. A nonce runs once, so double triggers are fine.
+   */
   watch(): void {
     if (this.watching) return;
     this.watching = true;
     this.write();
     fs.watchFile(this.desktopFile, { interval: 500 }, () => this.checkFocus());
+    const name = path.basename(this.desktopFile);
+    try {
+      this.dirWatcher = fs.watch(path.dirname(this.desktopFile), (_ev, file) => {
+        if (!file || String(file) === name) this.checkFocus();
+      });
+      this.dirWatcher.on("error", () => { this.dirWatcher?.close(); this.dirWatcher = null; });
+      this.dirWatcher.unref();
+    } catch { this.dirWatcher = null; }
   }
 
   /** A Show request runs once (new nonce), fresh, and only for a tab an item points at. */
@@ -160,6 +173,8 @@ export class AttentionBoard {
 
   stop(): void {
     if (this.watching) fs.unwatchFile(this.desktopFile);
+    this.dirWatcher?.close();
+    this.dirWatcher = null;
     this.watching = false;
     this.items.clear();
     try { fs.rmSync(this.file, { force: true }); } catch { /* ignore */ }

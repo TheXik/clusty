@@ -4,6 +4,7 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject var bridge: BridgeController
+    @ObservedObject private var roamer = RoamerController.shared
     @AppStorage("repoPath") private var repoPath = BridgeController.defaultRepo
     @AppStorage("bridgeSource") private var bridgeSource = ""
     @AppStorage("autoStart") private var autoStart = false
@@ -165,6 +166,7 @@ struct ContentView: View {
                 Toggle("Start the bridge when the app opens", isOn: $autoStart)
                 Toggle("Show island", isOn: $showIsland)
                     .onChange(of: showIsland) { _, _ in IslandController.shared.refresh() }
+                Toggle("Clusty flies around", isOn: Binding(get: { roamer.on }, set: { roamer.setEnabled($0) }))
                 Toggle("Hide the Dock icon", isOn: $hideDock)
                     .onChange(of: hideDock) { _, _ in DockPolicy.apply() }
                 if let loginError { Text(loginError).font(.caption).foregroundStyle(.red) }

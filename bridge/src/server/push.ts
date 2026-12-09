@@ -159,10 +159,13 @@ const LIVE_MIN_INTERVAL_MS = 10_000;
 
 export interface Counts { working: number; waiting: number; done: number }
 
+/** "background" (turn ended, background tasks still running) is done for alerts and counts. */
+export const doneish = (st: string | null): string | null => (st === "background" ? "done" : st);
+
 export function countStatuses(tree: Tree): Counts {
   const c: Counts = { working: 0, waiting: 0, done: 0 };
   for (const t of tree.tabs) for (const s of t.sessions) {
-    const st = s.claude?.status;
+    const st = doneish(s.claude?.status ?? null);
     if (st === "working" || st === "waiting" || st === "done") c[st]++;
   }
   return c;
@@ -390,7 +393,9 @@ export class PushManager {
     const status = new Map<string, string | null>();
     for (const tab of tree.tabs) for (const s of tab.sessions) {
       seen.add(s.id);
-      const now = s.claude?.status ?? null;
+      // iTerm2's Claude Code integration says "background" when a turn ended while subagents or background
+      // shells still run. For the user that turn is finished, so it counts as done (alert, bubble, item).
+      const now = doneish(s.claude?.status ?? null);
       status.set(s.id, now);
       const prev = this.last.get(s.id);
       this.last.set(s.id, now);

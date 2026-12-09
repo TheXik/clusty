@@ -117,8 +117,10 @@ final class DesktopPresence {
     }
 
     /// The Show button: the bridge raises this tab when it sees a new nonce under 10 s old.
+    /// Written at once, so the request never waits for the next event or the 5 s timer.
     func requestFocus(tabId: String) {
         focus = DesktopFocus(tabId: tabId, nonce: Self.nonce(), at: AttentionTime.ms(Date()))
+        write()
     }
 
     /// New attention items arrived. Marks the ones in front as seen and writes if that changed anything.

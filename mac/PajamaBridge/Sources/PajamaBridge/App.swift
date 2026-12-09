@@ -38,6 +38,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The attention bubble and desktop.json run whether the island is on or off.
         DesktopPresence.shared.start()
         AttentionWatcher.shared.start()
+        // Roaming Clusty (UserDefaults `roam`, on by default).
+        RoamerController.shared.start()
         PermissionsWindow.showOnFirstLaunch()
     }
 
@@ -72,6 +74,7 @@ struct MenuBarLabel: View {
 
 struct MenuContent: View {
     @EnvironmentObject var bridge: BridgeController
+    @ObservedObject private var roamer = RoamerController.shared
 
     var body: some View {
         Text(bridge.statusTitle)
@@ -81,6 +84,8 @@ struct MenuContent: View {
         Button("Start") { bridge.start() }.disabled(!bridge.canStart)
         Button("Stop") { bridge.stop() }.disabled(!bridge.ownsProcess)
         Button("Restart") { bridge.restart() }.disabled(!bridge.ownsProcess)
+        Divider()
+        Toggle("Clusty flies around", isOn: Binding(get: { roamer.on }, set: { roamer.setEnabled($0) }))
         Divider()
         Button("Quit Clusty") { NSApp.terminate(nil) }
             .keyboardShortcut("q")

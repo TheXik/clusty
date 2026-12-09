@@ -13,6 +13,8 @@ final class BubbleModel: ObservableObject {
     @Published var visible = false
     /// Bumped to make Clusty hop.
     @Published var hop = 0
+    /// True while the roaming Clusty flies in to take the mascot's place (Roamer.swift).
+    @Published var mascotAway = false
 }
 
 enum BubbleMetrics {
@@ -104,12 +106,20 @@ final class BubbleController {
     // MARK: actions
 
     /// Show (button or a click on the bubble): ask the bridge to raise the tab, mark seen, hide.
+    /// The terminal app comes forward natively at once, so something happens even while the bridge is
+    /// slow (it polls desktop.json every 500 ms and its AppleScript takes seconds). The bridge then
+    /// un-minimizes the right window and selects the tab. Its AppleScript activates first, so this early
+    /// activation can never land on top of its selection.
     func showTapped() {
         guard let item = model.item, item.id == current else { return }
         if item.canFocus, let tab = item.tabId {
             DesktopPresence.shared.requestFocus(tabId: tab)
         }
+        // markSeen writes desktop.json (with the focus request) before anything else moves.
         DesktopPresence.shared.markSeen(item.id)
+        if let app = TerminalApp.running(for: item) {
+            TerminalApp.bringForward(app)
+        }
     }
 
     /// Later or the x: mark seen and hide.
@@ -238,6 +248,48 @@ final class BubbleController {
     }
 }
 
+/// The terminal app an attention item lives in, read from its `where` ("Tab 3 · iTerm2"), and bringing
+/// that app forward without ever launching it.
+enum TerminalApp {
+    /// The names the bridge writes after " · " (bridge/src/pty/backend.ts APP_BY_BUNDLE), with bundle ids.
+    /// "tmux" and "Background" have no app of their own and are left out on purpose.
+    static let bundles: [String: [String]] = [
+        "iTerm2": [BubblePolicy.itermBundle],
+        "Terminal": ["com.apple.Terminal"],
+        "Ghostty": ["com.mitchellh.ghostty"],
+        "Warp": ["dev.warp.Warp-Stable", "dev.warp.Warp-Preview"],
+        "VS Code": ["com.microsoft.VSCode", "com.microsoft.VSCodeInsiders"],
+        "Cursor": ["com.todesktop.230313mzl4w4u92"],
+        "kitty": ["net.kovidgoyal.kitty"],
+        "WezTerm": ["com.github.wez.wezterm"],
+        "Alacritty": ["org.alacritty", "io.alacritty"],
+    ]
+
+    /// "iTerm2" from "Tab 3 · iTerm2", nil when the item does not say.
+    static func name(of item: AttentionItem) -> String? {
+        guard let w = item.where, let r = w.range(of: " · ", options: .backwards) else { return nil }
+        let name = w[r.upperBound...].trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? nil : name
+    }
+
+    /// The running app the item came from. Nil when unknown or not running.
+    static func running(for item: AttentionItem) -> NSRunningApplication? {
+        guard let name = name(of: item), let ids = bundles[name] else { return nil }
+        for id in ids {
+            if let app = NSRunningApplication.runningApplications(withBundleIdentifier: id).first { return app }
+        }
+        return nil
+    }
+
+    /// Unhides and activates the app. Its key window comes forward, a minimized one stays minimized
+    /// (the bridge's AppleScript un-minimizes the right window for iTerm2 tabs).
+    @MainActor
+    static func bringForward(_ app: NSRunningApplication) {
+        if app.isHidden { _ = app.unhide() }
+        _ = app.activate(options: [])
+    }
+}
+
 // MARK: - views
 
 struct BubbleView: View {
@@ -271,6 +323,7 @@ struct BubbleView: View {
     private func mascot(_ item: AttentionItem) -> some View {
         CloudFace(mood: item.kind == .waiting ? .surprised : .happy, size: BubbleMetrics.mascot, zoom: 1.2)
             .shadow(color: .black.opacity(0.22), radius: 6, y: 3)
+            .opacity(model.mascotAway ? 0 : 1)
             .keyframeAnimator(initialValue: Hop(), trigger: model.hop) { view, hop in
                 view.scaleEffect(x: hop.squashX, y: hop.squashY, anchor: .bottom)
                     .offset(y: hop.y)

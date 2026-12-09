@@ -49,10 +49,51 @@ test("iTerm2: focus selects the tab, activates iTerm2 and makes the window key (
   assert.deepEqual(calls[0], ["activate_request", { tab_id: "t3", select_tab: true, order_window_front: true, activate_app: { ignoring_other_apps: true } }]);
   assert.deepEqual(calls[1], ["variable_request", { session_id: "s3", get: ["tty"] }]);
   assert.equal(scripts.length, 1);
-  assert.ok(scripts[0].includes('if tty of s is "/dev/ttys042" then') && scripts[0].includes("select w") && scripts[0].includes("activate"));
+  assert.deepEqual(scripts[0], itermSelectScript("/dev/ttys042"));
   // A tty that is not a plain /dev/ttysN never reaches AppleScript.
   assert.equal(itermSelectScript('/dev/ttys1" then do shell script "x'), null);
   (it as unknown as { call: (f: string, b: unknown) => Promise<unknown> }).call = async (f) => (f === "variable_request" ? { status: "OK", values: ["null"] } : { status: "OK" });
   await it.focusTab("t3");
   assert.equal(scripts.length, 1);
+});
+
+test("iTerm2 focus script: activates first, un-minimizes, and keeps the window by id once things move", () => {
+  const s = itermSelectScript("/dev/ttys042")!;
+  const at = (line: string) => { const i = s.indexOf(line); assert.ok(i >= 0, `missing: ${line}`); return i; };
+  // Found by tty, the window remembered by id and the tab by its index before anything moves.
+  const match = at('if tty of s is "/dev/ttys042" then');
+  assert.ok(at("set wid to id of w") < match);
+  assert.ok(at("repeat with ti from 1 to count of tabs of w") < match);
+  // Activate before selecting: activating afterwards brings the app's old key window back on top.
+  const activate = at("activate");
+  const unmin = at("if miniaturized of theWin then set miniaturized of theWin to false");
+  const selWin = at("select theWin");
+  assert.ok(match < activate && activate < at("set theWin to window id wid") && activate < unmin && unmin < selWin);
+  assert.ok(selWin < at("select tab ti of theWin") && at("select tab ti of theWin") < at("select (first session of tab ti of theWin whose id is sid)"));
+  // `w`, `t` and `s` are `item k of every ...` references, re-resolved on use: nothing is selected through them.
+  for (const line of s) assert.ok(!/^select (w|t|s)$/.test(line), line);
+  assert.equal(s.filter((l) => l === "activate").length, 1);
+  assert.equal(s.at(-1), 'return "none"');
+});
+
+test("iTerm2 focus: the AppleScript still runs when the API call fails, an error only when both fail", async () => {
+  const it = twoWindows();
+  let api: () => unknown = () => ({ status: "SESSION_NOT_FOUND" });
+  (it as unknown as { call: (f: string, b: unknown) => Promise<unknown> }).call = async (f) => {
+    if (f === "variable_request") return { status: "OK", values: ['"/dev/ttys042"'] };
+    return api();
+  };
+  let out = "ok";
+  const scripts: string[][] = [];
+  it.osascript = async (lines) => { scripts.push(lines); return out + "\n"; };
+  await it.focusTab("t3");
+  assert.equal(scripts.length, 1, "a refused API call still gets the AppleScript");
+  api = () => { throw new Error("iTerm2 not connected"); };
+  await it.focusTab("t3");
+  assert.equal(scripts.length, 2);
+  out = "none";
+  await assert.rejects(it.focusTab("t3"), /iTerm2 not connected/);
+  api = () => ({ status: "OK" });
+  await it.focusTab("t3"); // API fine, AppleScript found nothing: still done (the window is at least in front).
+  assert.equal(scripts.length, 4);
 });

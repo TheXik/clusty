@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import type { Tree } from "../src/iterm2/client.ts";
-import { ApnsClient, apnsJwt, isPushToken, loadApnsConfig, parseSeal, PushManager, type RelayPushContent } from "../src/server/push.ts";
+import { ApnsClient, apnsJwt, countStatuses, isPushToken, loadApnsConfig, parseSeal, PushManager, type RelayPushContent } from "../src/server/push.ts";
 import { AttentionBoard } from "../src/server/attention.ts";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pajama-push-"));
@@ -77,6 +77,23 @@ test("missing or invalid apns.json disables push without throwing", () => {
   off.onTree(tree({ s1: "waiting" }));
   assert.equal(off.enabled, false);
   assert.ok(isPushToken(TOK_A) && !isPushToken("zz") && !isPushToken("a".repeat(63)));
+});
+
+test("iTerm2's background status (turn over, background tasks left) alerts once as done", async (t) => {
+  const m = await mockApns();
+  t.after(m.close);
+  const client = new ApnsClient(cfg(m.origin));
+  t.after(() => client.close());
+  const pm = new PushManager(client, path.join(dir, "tbg.json"));
+  pm.register("dev1", "alert", TOK_A);
+  pm.onTree(tree({ s1: "working" }));
+  pm.onTree(tree({ s1: "background" }));
+  pm.onTree(tree({ s1: "done" })); // the background tasks finished: same turn, no second alert
+  await until(() => m.hits.length >= 1);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(m.hits.length, 1);
+  assert.equal(m.hits[0].body.aps.alert.title, "A task finished");
+  assert.deepEqual(countStatuses(tree({ a: "background", b: "done", c: "working" })), { working: 1, waiting: 0, done: 2 });
 });
 
 test("working->waiting and working->done alert with the tab title only, first tree never alerts", async (t) => {
@@ -408,6 +425,32 @@ test("bubble Show: raises the tab once, only fresh and only for an attention ite
   assert.deepEqual(raised, ["t1"], "unknown tab and stale request refused");
   board.stop();
   assert.equal(fs.existsSync(att), false, "the file goes with the bridge");
+});
+
+test("bubble Show: watch() picks up a request written by rename-into-place, like Clusty.app writes it", async () => {
+  const sub = fs.mkdtempSync(path.join(dir, "watch-"));
+  const att = path.join(sub, "attention.json");
+  const desk = path.join(sub, "desktop.json");
+  desktopAt(desk, {});
+  const board = new AttentionBoard(att, desk);
+  const raised: string[] = [];
+  board.onFocus = (id) => raised.push(id);
+  board.add({ id: "s1:waiting:1", sessionId: "s1", tabId: "t1", kind: "waiting", title: "x", subtitle: "", detail: null, where: "Tab 1 · iTerm2", since: Date.now(), canFocus: true });
+  board.watch();
+  try {
+    const tmp = `${desk}.tmp-1`;
+    desktopAt(tmp, { focus: { tabId: "t1", nonce: "w1", at: Date.now() } });
+    fs.renameSync(tmp, desk);
+    await until(() => raised.length > 0);
+    assert.deepEqual(raised, ["t1"]);
+    // The same nonce written again (Clusty keeps it in every write for 60 s) does not raise twice.
+    desktopAt(tmp, { focus: { tabId: "t1", nonce: "w1", at: Date.now() } });
+    fs.renameSync(tmp, desk);
+    await new Promise((r) => setTimeout(r, 700));
+    assert.deepEqual(raised, ["t1"]);
+  } finally {
+    board.stop();
+  }
 });
 
 test("a push that gets no answer is retried once on a fresh connection", async (t) => {

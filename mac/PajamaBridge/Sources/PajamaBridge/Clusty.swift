@@ -7,25 +7,41 @@ import SwiftUI
 
 enum CloudMood: String, CaseIterable {
     case calm, happy, thinking, sleepy, angry, surprised
+    // The rest of the hackathon set (design/clusty/source/emotions.json), for the roaming Clusty's reactions.
+    case laughing, excited, love, wink, cool, suspicious, confused, scared, embarrassed, sad, crying,
+         disappointed, furious, disgusted
 
     @MainActor private static var cache: [CloudMood: NSImage] = [:]
 
     @MainActor var image: NSImage? {
         if let i = Self.cache[self] { return i }
+        // A mood without its own image yet falls back to its nearest base mood.
         guard let url = Bundle.module.url(forResource: "clusty-\(rawValue)", withExtension: "png"),
-              let i = NSImage(contentsOf: url) else { return nil }
+              let i = NSImage(contentsOf: url) else { return self == base ? nil : base.image }
         Self.cache[self] = i
         return i
     }
 
+    /// One of the six original moods, for fallbacks and the glow colour.
+    var base: CloudMood {
+        switch self {
+        case .calm, .happy, .thinking, .sleepy, .angry, .surprised: return self
+        case .laughing, .excited, .love, .wink, .cool: return .happy
+        case .suspicious, .confused: return .thinking
+        case .scared, .embarrassed: return .surprised
+        case .sad, .crying, .disappointed: return .sleepy
+        case .furious, .disgusted: return .angry
+        }
+    }
+
     /// Soft light behind the cloud in the open island.
     var glow: Color {
-        switch self {
+        switch base {
         case .calm, .surprised: return Palette.blue
         case .happy: return Palette.green
         case .thinking: return Palette.amber
         case .sleepy: return Palette.slate
-        case .angry: return Palette.alert
+        default: return Palette.alert
         }
     }
 }
@@ -79,6 +95,65 @@ extension BridgeController {
             if clients == 1 { return "1 phone connected" }
             return clients > 1 ? "\(clients) phones connected" : "No phone connected"
         }
+    }
+}
+
+/// Clusty's base mood from real signals (BaseMood in BridgeCore): waiting and finished agents, Claude usage,
+/// the phone, the bridge, idle time and the hour. Refreshed once a second by AttentionWatcher.
+/// The island and the roaming Clusty both show it.
+@MainActor
+final class ClustyMood: ObservableObject {
+    static let shared = ClustyMood()
+
+    @Published private(set) var base: CloudMood = .calm
+    private var failedSince: Date?
+    private var usage5h: Double?
+    private var usageReadAt = Date.distantPast
+
+    func refresh(now: Date = Date()) {
+        let bridge = BridgeController.shared
+        var crashing = false
+        let state: MoodSignals.Bridge
+        switch bridge.phase {
+        case .stopped, .stopping:
+            state = .stopped
+        case .starting:
+            state = .starting
+        case .restarting:
+            state = .starting
+            crashing = true
+        case .listening, .external:
+            state = .running
+        case .failed:
+            let since = failedSince ?? now
+            failedSince = since
+            state = .failed(seconds: now.timeIntervalSince(since))
+            crashing = true
+        }
+        if case .failed = bridge.phase {} else { failedSince = nil }
+        if now.timeIntervalSince(usageReadAt) >= 30 {
+            usageReadAt = now
+            usage5h = Self.readUsage(now: now)
+        }
+        let a = BaseMood.attention(AttentionWatcher.shared.items, nowMs: AttentionTime.ms(now))
+        let signals = MoodSignals(
+            waitingCount: a.waiting, oldestWaitingAge: a.oldestWaitingAge, recentDone: a.recentDone,
+            busy: false, // nothing tells the app yet that an agent is working
+            usage5h: usage5h, phoneConnected: bridge.clients > 0, bridge: state,
+            crashStreak: crashing ? bridge.crashStreak : 0, idleSeconds: DesktopPresence.shared.idleS,
+            hour: Calendar.current.component(.hour, from: now))
+        let mood = CloudMood(rawValue: BaseMood.choose(signals).rawValue) ?? .calm
+        if mood != base { base = mood }
+    }
+
+    /// The highest fresh 5h usage over all accounts in ~/.pajama/usage.
+    private static func readUsage(now: Date) -> Double? {
+        let dir = PajamaHome.file("usage")
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []
+        let snaps = names.filter { $0.hasSuffix(".json") }.compactMap { name -> UsageSnapshot? in
+            UsageSnapshot.load(pajamaHome: PajamaHome.path, id: String(name.dropLast(5)))
+        }
+        return UsageSnapshot.worstFiveHour(snaps, now: now)
     }
 }
 

@@ -41,16 +41,42 @@ function parseJsonValue(v: string | undefined): unknown {
 const OTHER_WINDOW = "That group is in another iTerm2 window. iTerm2 keeps a group inside one window, so move the tab into that window first.";
 const OTHER_WINDOW_NEST = "That group is in another iTerm2 window. iTerm2 keeps groups inside one window, so one can't go inside the other.";
 
-/** AppleScript that selects the iTerm2 window, tab and session on `tty` and makes it key, or null for a bad tty. */
+/**
+ * AppleScript that brings the iTerm2 session on `tty` to the user: activates iTerm2, un-minimizes its
+ * window, orders that window front and makes it key, selects the tab and the session. Prints "ok", or
+ * "none" when no session has that tty. Null for a bad tty.
+ *
+ * Two traps it avoids (both seen live on a minimized window):
+ * - `repeat with w in windows` gives `item k of every window`, which is re-resolved on every use. Once a
+ *   window moves (un-minimize, select), `w` points at another window. So the window is kept by its id
+ *   and the tab by its index inside that window before anything moves.
+ * - Selecting a window of an inactive app does not stick: activating afterwards brings the app's old
+ *   key window back on top. So `activate` comes first.
+ */
 export function itermSelectScript(tty: string): string[] | null {
   if (!/^\/dev\/ttys\d+$/.test(tty)) return null;
   return [
     'tell application id "com.googlecode.iterm2"',
-    "repeat with w in windows", "repeat with t in tabs of w", "repeat with s in sessions of t",
-    `if tty of s is "${tty}" then`, "select w", "select t", "select s", "activate", 'return "ok"', "end if",
+    "repeat with w in windows",
+    "set wid to id of w",
+    "repeat with ti from 1 to count of tabs of w",
+    "repeat with s in sessions of tab ti of w",
+    `if tty of s is "${tty}" then`,
+    "set sid to id of s",
+    "activate",
+    "set theWin to window id wid",
+    "if miniaturized of theWin then set miniaturized of theWin to false",
+    "select theWin",
+    "select tab ti of theWin",
+    "select (first session of tab ti of theWin whose id is sid)",
+    'return "ok"',
+    "end if",
     "end repeat", "end repeat", "end repeat", "end tell", 'return "none"',
   ];
 }
+
+/** osascript alone takes about 2 s on a busy Mac, and un-minimizing waits for the animation. */
+export const OSASCRIPT_TIMEOUT_MS = 10_000;
 
 export class ITerm extends EventEmitter implements TerminalBackend {
   private conn: ITermConnection | null = null;
@@ -421,24 +447,41 @@ export class ITerm extends EventEmitter implements TerminalBackend {
     await this.relist();
   }
 
+  /**
+   * Shows the tab on the Mac: iTerm2 in front, its window un-minimized, front and key, the tab selected.
+   * The API call is quick (select tab, order the window front, un-minimize it, ask iTerm2 to activate),
+   * but macOS may refuse an app activating itself, and the window it orders front is not made key, so
+   * the old key window stays on top. The AppleScript (found by the session's tty) then finishes the job.
+   * It needs the Automation permission, which the bridge already has for the API cookie. Either step
+   * alone is enough to count as done, an error is thrown only when both failed.
+   */
   async focusTab(tabId: string): Promise<void> {
+    let apiError: Error | null = null;
     // activate_app: without it iTerm2 only reorders its windows, so with another app in front
     // nothing visible happens on the computer.
-    const r = await this.call("activate_request", { tab_id: tabId, select_tab: true, order_window_front: true, activate_app: { ignoring_other_apps: true } });
-    if (r.status && r.status !== "OK") throw new Error(`focus: ${r.status}`);
-    // The API orders the window front but leaves the previous window key, so typing on the Mac would
-    // still go to the other window. AppleScript `select` makes it key (found by the session's tty).
-    // Best effort: without Automation permission the window is at least in front.
+    try {
+      const r = await this.call("activate_request", { tab_id: tabId, select_tab: true, order_window_front: true, activate_app: { ignoring_other_apps: true } });
+      if (r.status && r.status !== "OK") apiError = new Error(`focus: ${r.status}`);
+    } catch (e) {
+      apiError = e as Error;
+    }
     const sid = this.findTab(tabId)?.sessions[0]?.id;
-    if (!sid) return;
-    const tty = String((await this.sessionVars(sid, ["tty"]).catch(() => [null]))[0] ?? "");
-    const script = itermSelectScript(tty);
-    if (script) await this.osascript(script).catch(() => "");
+    let selected = false;
+    if (sid) {
+      const tty = String((await this.sessionVars(sid, ["tty"]).catch(() => [null]))[0] ?? "");
+      const script = itermSelectScript(tty);
+      if (script) {
+        const out = (await this.osascript(script).catch(() => "")).trim();
+        selected = out === "ok";
+        if (!selected) log.debug("focus: AppleScript did not select the tab", { out: out.slice(0, 80) });
+      }
+    }
+    if (apiError && !selected) throw apiError;
   }
 
   /** Runs AppleScript lines (tests swap it). */
   osascript: (lines: string[]) => Promise<string> = (lines) => new Promise((resolve) => {
-    execFile("/usr/bin/osascript", lines.flatMap((l) => ["-e", l]), { timeout: 3000 }, (_e, out) => resolve(String(out ?? "")));
+    execFile("/usr/bin/osascript", lines.flatMap((l) => ["-e", l]), { timeout: OSASCRIPT_TIMEOUT_MS }, (_e, out) => resolve(String(out ?? "")));
   });
 
   // ---------- groups ----------
