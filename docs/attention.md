@@ -1,5 +1,7 @@
 # Attention: labeled pushes and the Mac bubble
 
+> The Mac bubble was removed on 2026-12-15. Clusty.app still writes `desktop.json` (idle, lock, front app, focused session, seen items), and the bridge still holds the phone alert for 60 s while you are at the Mac. The bubble sections below describe the old behaviour.
+
 Which terminal needs you, said in words you recognize: the task Claude is on, the project folder and the git branch, instead of "Tab 20".
 
 ## 1. The label (bridge, `bridge/src/server/label.ts`)

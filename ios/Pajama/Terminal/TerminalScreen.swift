@@ -17,6 +17,10 @@ struct TerminalScreen: View {
     @State private var sessionId: String?
     @State private var directTyping = false
     @State private var showScrollback = false
+    /// The history in place of the live mirror, opened by pulling the terminal down.
+    @State private var showHistory = false
+    /// The numbered menu on screen (Claude's question or permission prompt), shown as buttons.
+    @State private var choices: [ScreenChoice] = []
     @State private var fontLabel: String?
     @State private var startingClaude = false
     /// The agent CLI asked to start here (ROUND8 B), for "Starting Codex…".
@@ -136,12 +140,18 @@ struct TerminalScreen: View {
         .onAppear {
             container.onSelectText = { showScrollback = true }
             container.onSwipePane = { step in stepPane(step) }
+            container.onHistory = { withAnimation(.snappy) { showHistory = true } }
+            container.onRows = { rows in
+                let c = ScreenChoices.parse(rows)
+                if c != choices { withAnimation(.snappy) { choices = c } }
+            }
             container.onFontChange = { size, fit in
                 flashFont(fit ? "Fit width · \(Int(size)) pt" : "\(String(format: "%g", size)) pt")
             }
             if sessionId == nil { sessionId = tab?.primary?.id }
         }
         .onChange(of: sessionId, initial: true) { old, new in
+            showHistory = false
             // The old pane may now be the split's other half: then it stays subscribed.
             if let old, old != new, !(showSplit && old == companionId) { model.detach(session: old, on: slot) }
             if let new {
@@ -244,6 +254,13 @@ struct TerminalScreen: View {
             TerminalCanvas(container: container)
                 // In landscape the left edge holds the Dynamic Island, so text stays inside the safe area there.
                 .ignoresSafeArea(.container, edges: landscape ? [] : .horizontal)
+            if showHistory, let sid = session?.id {
+                TerminalHistory(slot: slot, sessionId: sid, screen: container.screenRows, fontSize: container.fontSize) {
+                    withAnimation(.snappy) { showHistory = false }
+                }
+                .ignoresSafeArea(.container, edges: landscape ? [] : .horizontal)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
             if let fontLabel {
                 Text(fontLabel)
                     .font(Theme.mono(12, weight: .semibold))
@@ -287,6 +304,9 @@ struct TerminalScreen: View {
                           onResume: { p in startAgent(p, account: model.startAccount(for: p, on: slot), resume: true) },
                           onMore: { showActions = true },
                           onDismissError: { withAnimation(.snappy) { claudeStartError = nil } })
+            if waitingDetail != nil, !choices.isEmpty {
+                ChoiceRow(choices: choices, wrap: landscape, pick: pick)
+            }
             KeyBar(directTyping: $directTyping, wrap: landscape) { key in
                 guard let sid = session?.id else { return }
                 switch key {
@@ -371,6 +391,42 @@ struct TerminalScreen: View {
         model.key(sid, k, on: slot)
     }
 
+    /// Picks a menu option: one arrow at a time toward it, then Enter, so it works in every Claude
+    /// menu whether or not it takes digits. Each step waits for the screen to show the highlight one
+    /// row further in the same menu, and Enter goes only once the live screen highlights exactly the
+    /// tapped option. A menu that changed or vanished in between stops it, nothing gets confirmed.
+    private func pick(_ c: ScreenChoice) {
+        guard let sid = session?.id, let from = choices.first(where: \.selected)?.n else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        let labels = choices.map(\.text)
+        let sameMenu = { choices.map(\.text) == labels }
+        let highlighted = { choices.first(where: \.selected)?.n }
+        Task {
+            var at = from
+            while at != c.n {
+                let next = at + (c.n > at ? 1 : -1)
+                model.key(sid, c.n > at ? .down : .up, on: slot)
+                guard await waitFor({ sameMenu() && highlighted() == next }) else { return abandon() }
+                at = next
+            }
+            guard sameMenu(), highlighted() == c.n else { return abandon() }
+            model.key(sid, .enter, on: slot)
+        }
+    }
+
+    /// Polls the screen state for up to 1.5 s.
+    private func waitFor(_ ok: () -> Bool) async -> Bool {
+        for _ in 0..<30 {
+            if ok() { return true }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return ok()
+    }
+
+    private func abandon() {
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
+    }
+
     /// A slash command from a chip or the sheet: clears an unsent draft in Claude's prompt first.
     private func submit(_ text: String) {
         guard let sid = session?.id else { return }
@@ -424,7 +480,7 @@ struct TerminalScreen: View {
         withAnimation(.snappy) { sessionId = id }
     }
 
-    /// Swipe up on the terminal: next pane, down: previous. Wraps around.
+    /// Swipe up on the terminal: next pane. Wraps around.
     private func stepPane(_ step: Int) {
         guard let list = tab?.sessions, list.count > 1 else { return }
         let i = list.firstIndex { $0.id == session?.id } ?? 0
@@ -642,6 +698,95 @@ struct WaitingBanner: View {
     }
 }
 
+// MARK: - Menu answers
+
+/// One numbered option of a menu Claude draws (" ❯ 1. Yes"), read off the screen.
+struct ScreenChoice: Equatable, Identifiable {
+    let n: Int
+    let text: String
+    let selected: Bool
+    var id: Int { n }
+}
+
+enum ScreenChoices {
+    /// " ❯ 1. Yes", "  2. No": a short indent, the cursor or a space, the number, the label.
+    private static let option = /^ {0,4}([❯>]?) *(\d{1,2})\. +(\S.*)$/
+
+    /// The last menu on screen: options numbered 1, 2, 3… in order, exactly one with the cursor.
+    /// Deeper-indented rows (descriptions, wrapped labels) and blank rows may sit between options.
+    /// Numbered lists in Claude's text have no cursor, so they never count.
+    static func parse(_ rows: [String]) -> [ScreenChoice] {
+        var best: [ScreenChoice] = []
+        var run: [ScreenChoice] = []
+        func close() {
+            if run.count >= 2, run.filter(\.selected).count == 1 { best = run }
+            run = []
+        }
+        for raw in rows {
+            let row = unboxed(raw)
+            if let m = row.wholeMatch(of: option), let n = Int(m.2) {
+                let c = ScreenChoice(n: n, text: String(m.3).trimmingCharacters(in: .whitespaces), selected: !m.1.isEmpty)
+                if n == (run.last?.n ?? 0) + 1 { run.append(c); continue }
+                close()
+                if n == 1 { run = [c] }
+                continue
+            }
+            let indent = row.prefix { $0 == " " }.count
+            if run.isEmpty || row.allSatisfy({ $0 == " " }) || indent >= 5 { continue }
+            close()
+        }
+        close()
+        return best
+    }
+
+    /// A row inside a drawn box ("│ ❯ 1. Yes   │") without its side borders and padding.
+    private static func unboxed(_ row: String) -> String {
+        var r = Substring(row)
+        while r.last == " " { r = r.dropLast() }
+        guard r.drop(while: { $0 == " " }).first == "│", r.last == "│" else { return String(r) }
+        r = r.drop(while: { $0 == " " }).dropFirst().dropLast()
+        while r.last == " " { r = r.dropLast() }
+        return String(r)
+    }
+}
+
+/// Claude's menu as buttons: a tap picks that option, no arrows needed.
+struct ChoiceRow: View {
+    var choices: [ScreenChoice]
+    var wrap = false
+    var pick: (ScreenChoice) -> Void
+
+    var body: some View {
+        if wrap {
+            VStack(spacing: 6) { buttons }.padding(.horizontal, 10)
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) { buttons }.padding(.horizontal, 10)
+            }
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        ForEach(choices) { c in
+            Button { pick(c) } label: {
+                HStack(spacing: 6) {
+                    Text("\(c.n)").font(Theme.mono(12, weight: .bold)).foregroundStyle(Theme.dim)
+                    Text(c.text).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        // A long option must not push the others off screen.
+                        .frame(maxWidth: wrap ? nil : 150, alignment: .leading)
+                }
+                .padding(.horizontal, 14)
+                .frame(maxWidth: wrap ? .infinity : nil, minHeight: 44, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(c.selected ? ClaudeStatus.waiting.color : Theme.text)
+            .glassEffect(.regular.tint(c.selected ? ClaudeStatus.waiting.color.opacity(0.25) : nil).interactive(), in: .capsule)
+            .accessibilityIdentifier("choice.\(c.n)")
+            .accessibilityLabel("Answer \(c.n): \(c.text)")
+        }
+    }
+}
+
 // MARK: - Key bar
 
 struct KeyBar: View {
@@ -658,20 +803,23 @@ struct KeyBar: View {
         var symbol: String? = nil
         let action: KeyTranslator.Either
         var accent = false
+        /// The key used most: wider and tinted.
+        var primary = false
     }
 
+    /// Most used first: Enter, then the arrows, the rare keys at the end of the row.
     private let keys: [K] = [
-        K(label: "esc", spoken: "Escape", action: .key(.esc)),
-        K(label: "tab", spoken: "Tab", action: .key(.tab)),
-        K(label: "⇧tab", spoken: "Shift Tab", action: .key(.shiftTab)),
-        K(label: "^C", spoken: "Control C", action: .key(.ctrlC), accent: true),
-        K(label: "/", spoken: "Slash", action: .text("/")),
-        K(label: "!", spoken: "Exclamation mark", action: .text("!")),
-        K(label: "left", spoken: "Left arrow", symbol: "arrow.left", action: .key(.left)),
+        K(label: "enter", spoken: "Return", symbol: "return", action: .key(.enter), primary: true),
         K(label: "up", spoken: "Up arrow", symbol: "arrow.up", action: .key(.up)),
         K(label: "down", spoken: "Down arrow", symbol: "arrow.down", action: .key(.down)),
+        K(label: "esc", spoken: "Escape", action: .key(.esc)),
+        K(label: "⇧tab", spoken: "Shift Tab", action: .key(.shiftTab)),
+        K(label: "^C", spoken: "Control C", action: .key(.ctrlC), accent: true),
+        K(label: "left", spoken: "Left arrow", symbol: "arrow.left", action: .key(.left)),
         K(label: "right", spoken: "Right arrow", symbol: "arrow.right", action: .key(.right)),
-        K(label: "enter", spoken: "Return", symbol: "return", action: .key(.enter)),
+        K(label: "tab", spoken: "Tab", action: .key(.tab)),
+        K(label: "/", spoken: "Slash", action: .text("/")),
+        K(label: "!", spoken: "Exclamation mark", action: .text("!")),
     ]
 
     var body: some View {
@@ -712,12 +860,12 @@ struct KeyBar: View {
                     if let s = k.symbol { Image(systemName: s).font(.system(size: 14, weight: .semibold)) }
                     else { Text(k.label).font(Theme.mono(14, weight: .semibold)) }
                 }
-                .frame(minWidth: wrap ? 0 : 44, maxWidth: wrap ? .infinity : nil, minHeight: 44)
+                .frame(minWidth: wrap ? 0 : (k.primary ? 72 : 44), maxWidth: wrap ? .infinity : nil, minHeight: 44)
                 .padding(.horizontal, wrap ? 0 : 4)
             }
             .buttonStyle(.plain)
-            .foregroundStyle(k.accent ? Color(red: 1, green: 0.5, blue: 0.5) : Theme.text)
-            .glassEffect(.regular.interactive(), in: .capsule)
+            .foregroundStyle(k.primary ? Theme.moon : k.accent ? Color(red: 1, green: 0.5, blue: 0.5) : Theme.text)
+            .glassEffect(.regular.tint(k.primary ? Theme.moon.opacity(0.3) : nil).interactive(), in: .capsule)
             .accessibilityLabel(k.spoken)
         }
     }

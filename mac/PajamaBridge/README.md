@@ -55,8 +55,6 @@ Updates: no Sparkle yet. TODO with the plan in docs/RELEASING.md ("Updates").
   His face is his mood with short reactions on top, like the hackathon cloud. He gets excited when a phone
   connects, shows a short cool, thinking or wink face now and then, and dozes off after 90 s without pointer
   movement until the pointer moves again.
-  When the attention bubble shows, Clusty is surprised for a moment and flies into the bubble's mascot spot on the main screen.
-  He looks worried when a terminal waits and glad when an agent is done.
   The panel lets clicks through everywhere except over his body and never takes focus.
   With Reduce Motion he stays still next to the island. The motion timer runs only while he moves, a light 10 Hz
   pointer check runs while he is shown.
@@ -99,8 +97,5 @@ session without AppleScript, also while iTerm2 is in the background. `PAJAMA_HOM
 and usage files elsewhere. `defaults write com.lukashellesch.PajamaBridge bridgeCommand <path>`
 sets the same thing persistently (`defaults delete com.lukashellesch.PajamaBridge bridgeCommand` to undo).
 
-`mac/PajamaBridge/scripts/fake-attention.sh [waiting|done|many|clear]` writes a sample `~/.pajama/attention.json` so the attention bubble
-(docs/attention.md) shows without the bridge. A running bridge rewrites that file on its next change, so run it after the bridge is up.
-`-bubbleIgnorePresence YES` shows bubbles even while idle or locked.
-The bubble pops up only when no terminal or code editor (iTerm2, Terminal, Ghostty, VS Code, Cursor and others) is frontmost, so it stays quiet while you work in one.
-It shows at the top right of every connected screen and follows screens as they come and go.
+`mac/PajamaBridge/scripts/fake-attention.sh [waiting|done|many|clear]` writes a sample `~/.pajama/attention.json` so Clusty's
+attention moods (docs/attention.md) show without the bridge. A running bridge rewrites that file on its next change, so run it after the bridge is up.

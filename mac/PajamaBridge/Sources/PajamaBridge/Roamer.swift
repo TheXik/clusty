@@ -10,8 +10,7 @@ import SwiftUI
 // top (MoodReaction in BridgeCore). The base comes from real signals (ClustyMood, BaseMood in BridgeCore).
 // After 90 s without pointer movement he dozes off until the pointer moves.
 // The panel lets clicks through everywhere except over his body and never takes focus.
-// He rushes to the attention bubble while one is up and becomes its mascot. With Reduce Motion he stays parked next
-// to the island. UserDefaults `roam` (default on) turns him off, also with `-roam NO`.
+// With Reduce Motion he stays parked next to the island. UserDefaults `roam` (default on) turns him off, also with `-roam NO`.
 // The motion timer runs only while he flies or settles after a throw. A 10 Hz pointer check runs while he is shown.
 
 @MainActor
@@ -88,9 +87,8 @@ final class RoamerController: ObservableObject {
 
     let state = RoamerState()
     static let size = CGSize(width: 90, height: 90)
-    /// The calm walk along the edges and the rush to the bubble, in points per second.
+    /// The calm walk along the edges, in points per second.
     private static let cruise: CGFloat = 24
-    private static let rush: CGFloat = 600
     /// A throw faster than this (points per second) bounces a little and makes him excited.
     private static let fastThrow: CGFloat = 700
 
@@ -130,10 +128,6 @@ final class RoamerController: ObservableObject {
     /// Bottom left of the panel as drawn last.
     private var origin = CGPoint.zero
     private var lastTick: (time: Double, x: CGFloat)?
-    private var attending = false
-    private var attendKind: AttentionKind = .waiting
-    /// Inside the bubble as its mascot, the flying one is hidden.
-    private var handedOff = false
     private var started = false
     private var bag: Set<AnyCancellable> = []
     private var rng = SystemRandomNumberGenerator()
@@ -172,16 +166,11 @@ final class RoamerController: ObservableObject {
     }
 
     private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-    private var bubbleUp: Bool { BubbleController.shared.model.visible }
     private var now: Double { CACurrentMediaTime() }
 
     func start() {
         guard !started else { return }
         started = true
-        BubbleController.shared.model.$visible
-            .removeDuplicates()
-            .sink { up in Task { @MainActor in RoamerController.shared.bubbleChanged(up) } }
-            .store(in: &bag)
         lastClients = BridgeController.shared.clients
         BridgeController.shared.$clients
             .removeDuplicates()
@@ -251,12 +240,11 @@ final class RoamerController: ObservableObject {
         press = nil
         hovering = false
         dozing = false
-        attending = false
         fading = false
         fadeToken += 1
         state.tilt = 0
         reaction.clear()
-        takeBack()
+        panel?.alphaValue = 1
         panel?.ignoresMouseEvents = true
         panel?.orderOut(nil)
     }
@@ -265,16 +253,11 @@ final class RoamerController: ObservableObject {
 
     // MARK: what to do next
 
-    /// Walk on, wait by the bubble, or stay put, from the current situation.
+    /// Walk on or stay put, from the current situation.
     private func next() {
         guard active else { return }
         resume?.cancel()
         resume = nil
-        if bubbleUp {
-            attend()
-            return
-        }
-        attending = false
         // Held, hovered, settling, fading, dozing or asleep: whatever ends that starts him again.
         if press != nil || hovering || glide != nil || fading || dozing || sleepingUntil != nil { return }
         let t = now
@@ -319,7 +302,6 @@ final class RoamerController: ObservableObject {
     private func hopLanded(token: Int, at spot: CGPoint) {
         guard token == fadeToken, active else { return }
         fading = false
-        guard !attending else { return }
         origin = spot
         draw(spot)
         NSAnimationContext.runAnimationGroup { ctx in
@@ -327,60 +309,6 @@ final class RoamerController: ObservableObject {
             panel?.animator().alphaValue = 1
         }
         schedule(after: 0.6 + RoamTiming.rest(using: &rng))
-    }
-
-    private func attend() {
-        attending = true
-        attendKind = BubbleController.shared.model.item?.kind ?? .waiting
-        fadeToken += 1
-        fading = false
-        glide = nil
-        // A short beat first, then worried while a terminal waits, or glad when an agent is done.
-        reaction.react(attendKind == .done ? .excited : .surprised, seconds: 0.7, now: now)
-        updateMood()
-        // Held by the user: he goes once he is let go.
-        guard press == nil, let target = bubbleSpot() else { return }
-        panel?.alphaValue = 1
-        if reduceMotion {
-            // No flight under Reduce Motion: Clusty stays by the island and only reacts.
-            land(at: parkOverride ?? parkPoint())
-        } else {
-            // Clusty flies into the bubble and becomes its mascot, so there are never two of him.
-            BubbleController.shared.model.mascotAway = true
-            fly(along: [origin, target], speed: Self.rush, min: 0.8, max: 2, bobs: false)
-            if flight == nil { handoff() }
-        }
-    }
-
-    /// Landed on the bubble's mascot spot: the bubble shows its own Clusty, the flying one hides.
-    private func handoff() {
-        handedOff = true
-        hovering = false
-        BubbleController.shared.model.mascotAway = false
-        panel?.alphaValue = 0
-        panel?.ignoresMouseEvents = true
-    }
-
-    /// Back from the bubble (or switched off): visible again, the bubble keeps its own mascot.
-    private func takeBack() {
-        handedOff = false
-        BubbleController.shared.model.mascotAway = false
-        panel?.alphaValue = 1
-    }
-
-    private func bubbleChanged(_ up: Bool) {
-        guard active else { return }
-        if up {
-            resume?.cancel()
-            resume = nil
-            attend()
-        } else if attending {
-            attending = false
-            takeBack()
-            updateMood()
-            // Let the bubble fade first, then walk off again.
-            schedule(after: 0.8)
-        }
     }
 
     private func clientsChanged(_ n: Int) {
@@ -397,24 +325,6 @@ final class RoamerController: ObservableObject {
         flight = nil
         glide = nil
         next()
-    }
-
-    /// On the bubble's mascot on the main screen (centres match), from the same frame math as BubbleController.place().
-    private func bubbleSpot() -> CGPoint? {
-        guard let screen = NSScreen.screens.first else { return nil }
-        let vf = screen.visibleFrame
-        let m = BubbleMetrics.margin, inset = BubbleMetrics.screenInset
-        var size = BubbleController.shared.contentSize
-        if size.width <= 0 {
-            size = CGSize(width: BubbleMetrics.mascot + 2 + BubbleMetrics.cardWidth + 2 * m, height: 120 + 2 * m)
-        }
-        let panelFrame = CGRect(x: vf.maxX - inset + m - size.width, y: vf.maxY - inset + m - size.height,
-                                width: size.width, height: size.height)
-        // The mascot is the top left of the content, which sits `margin` inside the panel.
-        let half = BubbleMetrics.mascot / 2
-        let centre = CGPoint(x: panelFrame.minX + m + half, y: panelFrame.maxY - m - half)
-        return RoamMath.clamp(CGPoint(x: centre.x - Self.size.width / 2, y: centre.y - Self.size.height / 2),
-                              size: Self.size, in: vf)
     }
 
     private func parkPoint() -> CGPoint {
@@ -435,11 +345,11 @@ final class RoamerController: ObservableObject {
             if dozing { wake() }
         }
         if press == nil {
-            let touchable = !handedOff && !fading && panel.alphaValue > 0.5
+            let touchable = !fading && panel.alphaValue > 0.5
             let over = touchable && RoamMath.inBody(mouse, box: panel.frame)
             if panel.ignoresMouseEvents == over { panel.ignoresMouseEvents = !over }
             if over != hovering { hoverChanged(over) }
-            if !dozing, !attending, RoamTiming.dozes(lastMove: lastMove, now: t) { doze() }
+            if !dozing, RoamTiming.dozes(lastMove: lastMove, now: t) { doze() }
         }
         if let until = sleepingUntil, Date() >= until {
             sleepingUntil = nil
@@ -462,7 +372,6 @@ final class RoamerController: ObservableObject {
         if over {
             let sleepy = dozing || state.mood == .calm || state.mood == .sleepy
             dozing = false
-            guard !attending else { return }
             // He stops to look at the pointer.
             if flight != nil {
                 stopTimer()
@@ -472,7 +381,7 @@ final class RoamerController: ObservableObject {
             resume?.cancel()
             resume = nil
             if sleepy { reaction.react(.happy, seconds: 1.5, now: t) }
-        } else if !attending, glide == nil {
+        } else if glide == nil {
             schedule(after: max(1.5, pausedUntil - t))
         }
     }
@@ -495,7 +404,7 @@ final class RoamerController: ObservableObject {
     }
 
     func pointerDown() {
-        guard active, !handedOff else { return }
+        guard active else { return }
         let mouse = NSEvent.mouseLocation
         resume?.cancel()
         resume = nil
@@ -533,8 +442,6 @@ final class RoamerController: ObservableObject {
         let t = now
         if p.carriedSince == nil {
             tapped(event, at: t)
-            // Caught on his way to the bubble: he goes on.
-            if attending { attend() }
         } else {
             pausedUntil = t + RoamTiming.placedPause
             // Held still before letting go means no throw.
@@ -542,21 +449,17 @@ final class RoamerController: ObservableObject {
             let v = fresh ? RoamMath.velocity(p.samples) : .zero
             let speed = hypot(v.dx, v.dy)
             let screens = NSScreen.screens.map(\.visibleFrame)
-            if attending {
-                attend()
+            reaction.react(speed > Self.fastThrow ? .excited : .happy, seconds: 1.8, now: t)
+            if reduceMotion {
+                let spot = RoamMath.clampToScreens(origin, size: Self.size, screens: screens)
+                parkOverride = spot
+                land(at: spot)
+                schedule(after: RoamTiming.placedPause)
             } else {
-                reaction.react(speed > Self.fastThrow ? .excited : .happy, seconds: 1.8, now: t)
-                if reduceMotion {
-                    let spot = RoamMath.clampToScreens(origin, size: Self.size, screens: screens)
-                    parkOverride = spot
-                    land(at: spot)
-                    schedule(after: RoamTiming.placedPause)
-                } else {
-                    let s = RoamMath.throwSpring(speed: speed, fast: Self.fastThrow)
-                    glide = Glide(target: RoamMath.throwTarget(from: origin, velocity: v, size: Self.size, screens: screens),
-                                  velocity: v, damping: s.damping, response: s.response, last: t)
-                    startTimer()
-                }
+                let s = RoamMath.throwSpring(speed: speed, fast: Self.fastThrow)
+                glide = Glide(target: RoamMath.throwTarget(from: origin, velocity: v, size: Self.size, screens: screens),
+                              velocity: v, damping: s.damping, response: s.response, last: t)
+                startTimer()
             }
         }
         updateMood()
@@ -594,7 +497,7 @@ final class RoamerController: ObservableObject {
     }
 
     func showMenu(_ event: NSEvent, in view: NSView) {
-        guard active, !handedOff else { return }
+        guard active else { return }
         let menu = NSMenu()
         menu.autoenablesItems = false
         let roam = NSMenuItem(title: "Clusty flies around", action: #selector(RoamerMenuTarget.toggleRoam), keyEquivalent: "")
@@ -616,7 +519,7 @@ final class RoamerController: ObservableObject {
         } else {
             sleepingUntil = Date().addingTimeInterval(3600)
             reaction.clear()
-            if !attending, flight != nil {
+            if flight != nil {
                 stopTimer()
                 flight = nil
                 state.tilt = 0
@@ -634,11 +537,6 @@ final class RoamerController: ObservableObject {
         if let r = reaction.active(now: t) { return r }
         if dozing || sleepingUntil != nil { return .sleepy }
         let base = ClustyMood.shared.base
-        if attending {
-            // Glad for a finished agent. For a waiting one the base already says how worried to be.
-            if attendKind == .done { return .happy }
-            return [.surprised, .scared, .confused].contains(base) ? base : .surprised
-        }
         return base
     }
 
@@ -724,10 +622,6 @@ final class RoamerController: ObservableObject {
         stopTimer()
         flight = nil
         state.tilt = 0
-        if attending { // waits inside the bubble until it goes away
-            handoff()
-            return
-        }
         schedule(after: RoamTiming.rest(using: &rng))
     }
 

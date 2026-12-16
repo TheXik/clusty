@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/TheXik/clusty/security/advisories/new
+    about: Please report security problems privately, never in a public issue.
+  - name: Docs and troubleshooting
+    url: https://clusty.lukashellesch.com/docs/
+    about: Setup, pairing, self-hosting the relay and common fixes.
+  - name: Questions and ideas
+    url: https://github.com/TheXik/clusty/discussions
+    about: Ask a question or talk an idea through before you open an issue.

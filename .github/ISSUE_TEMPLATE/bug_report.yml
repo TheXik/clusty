@@ -1,0 +1,64 @@
+name: Bug report
+description: Something in Clusty does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Security problems go to SECURITY.md, not here.
+        Please leave out tokens, keys and terminal contents you do not want public.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      multiple: true
+      options:
+        - Bridge or clusty CLI (computer side)
+        - macOS app
+        - iPhone app
+        - Apple Watch app
+        - Android app
+        - Relay or push notifications
+        - Install or setup
+        - Website or docs
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `clusty setup`
+        2. Open the app and ...
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      description: Output of `clusty --version`, plus the app version if an app is involved.
+      placeholder: clusty 0.1.8, iPhone app 0.1.1
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Computer and terminal
+      description: Operating system, terminal (iTerm2, tmux, other) and the agent CLI you use.
+      placeholder: macOS 26.2, iTerm2 3.6, Claude Code
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `clusty doctor`
+      description: Optional, but it often shows the problem straight away.
+      render: text

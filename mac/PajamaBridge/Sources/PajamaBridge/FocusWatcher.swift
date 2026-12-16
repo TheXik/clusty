@@ -30,7 +30,7 @@ final class FocusWatcher: ObservableObject {
     private let worker = FocusWorker()
 
     private var observing = false
-    /// Who needs the watcher: the island, and the attention bubble while attention items exist.
+    /// Who needs the watcher: the island, and attention items while any exist.
     private var reasons: Set<String> = []
     private var enabled: Bool { !reasons.isEmpty }
 

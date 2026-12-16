@@ -93,17 +93,67 @@ struct ScrollbackSheet: View {
     }
 }
 
+/// The terminal's history in place of the live mirror: scrollback plus screen, opened at the bottom.
+/// The mirror shows only the visible rows, so scrolling up needs the bridge's scrollback.
+struct TerminalHistory: View {
+    let slot: String
+    let sessionId: String
+    /// The rows on screen when it opened, shown until the scrollback arrives.
+    var screen: [String]
+    var fontSize: CGFloat
+    var onClose: () -> Void
+    @Environment(AppModel.self) private var model
+    @State private var lines: [String] = []
+    @State private var failed = false
+
+    var body: some View {
+        SelectableTerminalText(lines: lines.isEmpty ? screen : lines, fontSize: fontSize, compact: true)
+            .background(Color(Theme.terminalBG))
+            .overlay(alignment: .top) {
+                if failed {
+                    Label("Couldn't load history", systemImage: "wifi.exclamationmark")
+                        .font(Theme.mono(12, weight: .semibold))
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                        .glassEffect(.regular.tint(.orange.opacity(0.2)), in: .capsule)
+                        .padding(.top, 10)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                Button(action: onClose) {
+                    Label("Live", systemImage: "arrow.down.to.line")
+                        .font(Theme.mono(13, weight: .semibold))
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .capsule)
+                .padding(.bottom, 12)
+                .accessibilityIdentifier("terminal.history.live")
+                .accessibilityLabel("Back to the live terminal")
+            }
+            .task(id: sessionId) {
+                do {
+                    let raw = try await model.scrollback(sessionId, on: slot)
+                    if !raw.isEmpty { lines = raw }
+                } catch { failed = true }
+            }
+    }
+}
+
 /// A read-only UITextView: iOS selection handles, the Copy and Share menu, links open on tap.
 struct SelectableTerminalText: UIViewRepresentable {
     var lines: [String]
     var fontSize: CGFloat
+    /// Same margins as the live terminal, so a full-width row does not wrap.
+    var compact = false
 
     func makeUIView(context: Context) -> UITextView {
         let v = UITextView()
         v.isEditable = false
         v.isSelectable = true
         v.backgroundColor = Theme.terminalBG
-        v.textContainerInset = UIEdgeInsets(top: 12, left: 8, bottom: 24, right: 8)
+        v.textContainerInset = compact ? UIEdgeInsets(top: 4, left: 4, bottom: 72, right: 4)
+            : UIEdgeInsets(top: 12, left: 8, bottom: 24, right: 8)
+        if compact { v.textContainer.lineFragmentPadding = 0 }
         v.indicatorStyle = .white
         v.alwaysBounceVertical = true
         v.linkTextAttributes = [.underlineStyle: NSUnderlineStyle.single.rawValue, .foregroundColor: UIColor(Theme.moon)]

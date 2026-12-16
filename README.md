@@ -42,6 +42,10 @@ npm ci --prefix relay && npm test --prefix relay
 
 The CI workflow in `.github/workflows/ci.yml` runs the same steps on Linux and macOS.
 
+## Contributing
+
+Pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to set up each part, run the tests and get a change merged. Report security problems privately, see [SECURITY.md](SECURITY.md).
+
 ## License
 
 Clusty is licensed under the GNU Affero General Public License v3.0 only (AGPL-3.0-only), see `LICENSE`. The iTerm2 API protocol file that the build fetches keeps its upstream license.

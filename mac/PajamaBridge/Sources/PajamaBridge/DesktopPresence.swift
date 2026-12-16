@@ -32,7 +32,7 @@ enum PajamaHome {
 }
 
 /// Writes ~/.pajama/desktop.json: idle time, screen lock, the front app, the focused iTerm2 session,
-/// the items the user has seen and the bubble's focus request. Every 5 s and at once on every event.
+/// and the items the user has seen. Every 5 s and at once on every event.
 @MainActor
 final class DesktopPresence {
     static let shared = DesktopPresence()
@@ -40,7 +40,6 @@ final class DesktopPresence {
     private(set) var seen: [String: Double] = [:]
     private(set) var idleS: Double = 0
     private(set) var locked = false
-    private var focus: DesktopFocus?
     private var timer: Timer?
     private var started = false
     private let file = PajamaHome.file("desktop.json")
@@ -56,7 +55,7 @@ final class DesktopPresence {
     func start() {
         guard !started else { return }
         started = true
-        // Keep what was seen before a relaunch, so old bubbles do not pop up again.
+        // Keep what was seen before a relaunch.
         if let data = FileManager.default.contents(atPath: file), let old = DesktopState.parse(data) {
             seen = DesktopState.pruned(old.seen, now: AttentionTime.ms(Date()))
         }
@@ -79,12 +78,11 @@ final class DesktopPresence {
         event()
     }
 
-    /// Something changed: refresh, mark what the user looks at as seen, write, re-decide the bubble.
+    /// Something changed: refresh, mark what the user looks at as seen, write.
     func event() {
         sample()
         markLookedAt(AttentionWatcher.shared.items)
         write()
-        BubbleController.shared.evaluate()
     }
 
     /// Idle seconds and screen lock, read fresh.
@@ -111,18 +109,6 @@ final class DesktopPresence {
         return changed
     }
 
-    func markSeen(_ id: String) {
-        seen[id] = AttentionTime.ms(Date())
-        event()
-    }
-
-    /// The Show button: the bridge raises this tab when it sees a new nonce under 10 s old.
-    /// Written at once, so the request never waits for the next event or the 5 s timer.
-    func requestFocus(tabId: String) {
-        focus = DesktopFocus(tabId: tabId, nonce: Self.nonce(), at: AttentionTime.ms(Date()))
-        write()
-    }
-
     /// New attention items arrived. Marks the ones in front as seen and writes if that changed anything.
     func itemsChanged(_ items: [AttentionItem]) {
         if markLookedAt(items) { write() }
@@ -132,20 +118,8 @@ final class DesktopPresence {
         let now = AttentionTime.ms(Date())
         sample()
         seen = DesktopState.pruned(seen, now: now)
-        // The bridge only acts on a request under 10 s old, so an old one is just noise.
-        if let f = focus, now - f.at > 60_000 { focus = nil }
         let state = DesktopState(pid: getpid(), at: now, idleS: idleS, locked: locked, frontApp: frontApp,
-                                 focusedSession: focusedSession, seen: seen, focus: focus)
+                                 focusedSession: focusedSession, seen: seen, focus: nil)
         PajamaHome.writeAtomically(state.encoded(), to: file)
-    }
-
-    private static func nonce() -> String {
-        var bytes = [UInt8](repeating: 0, count: 16)
-        if SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) != errSecSuccess {
-            return UUID().uuidString
-        }
-        return Data(bytes).base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
     }
 }

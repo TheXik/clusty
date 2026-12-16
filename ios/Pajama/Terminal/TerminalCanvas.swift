@@ -36,9 +36,13 @@ final class TerminalContainer: UIView, UIScrollViewDelegate, UIGestureRecognizer
     var onFontChange: ((CGFloat, Bool) -> Void)?
     /// Long press: open the selectable copy of the screen.
     var onSelectText: (() -> Void)?
-    /// Swipe up (+1) or down (-1): the next or previous pane of a split tab. Only while the text fits
-    /// the height, so a zoomed-in terminal still scrolls.
+    /// Swipe up: the next pane of a split tab. Only while the text fits the height, so a zoomed-in
+    /// terminal still scrolls.
     var onSwipePane: ((Int) -> Void)?
+    /// Pull down past the top: the history above the screen. The mirror holds only the visible rows.
+    var onHistory: (() -> Void)?
+    /// Every frame's screen rows, plain text, for reading a menu Claude draws.
+    var onRows: (([String]) -> Void)?
     /// The last frame, for the selectable copy and for finding a tapped link.
     private var lastFrame = ""
 
@@ -67,7 +71,7 @@ final class TerminalContainer: UIView, UIScrollViewDelegate, UIGestureRecognizer
         scroll.backgroundColor = Theme.terminalBG
         scroll.showsHorizontalScrollIndicator = true
         scroll.indicatorStyle = .white
-        scroll.alwaysBounceVertical = false
+        scroll.alwaysBounceVertical = true
         scroll.contentInsetAdjustmentBehavior = .never
         scroll.keyboardDismissMode = .interactive
         addSubview(scroll)
@@ -98,16 +102,36 @@ final class TerminalContainer: UIView, UIScrollViewDelegate, UIGestureRecognizer
         let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         tap.delegate = self
         term.addGestureRecognizer(tap)
-        for dir in [UISwipeGestureRecognizer.Direction.up, .down] {
-            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
-            swipe.direction = dir
-            swipe.delegate = self
-            addGestureRecognizer(swipe)
-        }
+        // Down is the pull into history, so only up steps through panes.
+        let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swiped(_:)))
+        swipe.direction = .up
+        swipe.delegate = self
+        addGestureRecognizer(swipe)
     }
 
     @objc private func swiped(_ g: UISwipeGestureRecognizer) {
-        onSwipePane?(g.direction == .up ? 1 : -1)
+        onSwipePane?(1)
+    }
+
+    /// How far past the top a pull must go to open the history.
+    static let historyPull: CGFloat = 44
+
+    /// The deepest pull past the top in the current drag. The rubber band springs back before the
+    /// finger lifts, so the offset at the end alone misses quick pulls.
+    private var deepestPull: CGFloat = 0
+
+    func scrollViewWillBeginDragging(_ s: UIScrollView) { deepestPull = 0 }
+
+    func scrollViewDidScroll(_ s: UIScrollView) {
+        if s.isDragging { deepestPull = max(deepestPull, -s.contentOffset.y) }
+    }
+
+    func scrollViewDidEndDragging(_ s: UIScrollView, willDecelerate: Bool) {
+        let pulled = max(deepestPull, -s.contentOffset.y)
+        deepestPull = 0
+        guard hasFrame, onHistory != nil, pulled > Self.historyPull else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        onHistory?()
     }
 
     override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
@@ -135,6 +159,7 @@ final class TerminalContainer: UIView, UIScrollViewDelegate, UIGestureRecognizer
             text += "\u{1B}[\(c.y + 1);\(c.x + 1)H"
         }
         term.feed(text: text)
+        onRows?(screenRows.map(TerminalText.plain))
     }
 
     /// The screen rows of the last frame, with their SGR codes.

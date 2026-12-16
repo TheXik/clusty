@@ -1,10 +1,9 @@
 import BridgeCore
 import Foundation
 
-/// Reads ~/.pajama/attention.json whenever it changes and feeds the bubble.
+/// Reads ~/.pajama/attention.json whenever it changes.
 /// A 1 s stat (inode, size, mtime) instead of a file system event source: the bridge replaces the file
-/// with a rename, which a watch on the old file would miss. The same tick re-decides the bubble,
-/// so idle and focus changes take effect within a second.
+/// with a rename, which a watch on the old file would miss.
 @MainActor
 final class AttentionWatcher {
     static let shared = AttentionWatcher()
@@ -37,7 +36,6 @@ final class AttentionWatcher {
             reload(exists: s != nil)
         }
         DesktopPresence.shared.sample()
-        BubbleController.shared.evaluate()
         ClustyMood.shared.refresh()
     }
 

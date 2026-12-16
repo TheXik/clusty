@@ -57,6 +57,40 @@ final class TerminalUITests: XCTestCase {
         app.buttons["Done"].firstMatch.tap()
     }
 
+    func testPullDownShowsHistory() {
+        openDevTab()
+        // A pull down on the terminal opens its history in place, a tap on Live brings the mirror back.
+        // On a loaded simulator the first synthesized drag can register only a few points, so it retries.
+        let live = app.buttons["terminal.history.live"]
+        for _ in 0..<3 {
+            let top = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            top.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)))
+            if live.waitForExistence(timeout: 5) { break }
+        }
+        XCTAssertTrue(live.exists, "history opened with its Live button")
+        let text = app.textViews["terminal.selectable"]
+        XCTAssertTrue(text.waitForExistence(timeout: 10), "history text shown")
+        XCTAssertTrue((text.value as? String ?? "").contains("http://localhost:3000"), "screen text is in it")
+        shot("term-history")
+        live.tap()
+        XCTAssertTrue(live.waitForNonExistence(timeout: 5), "back to the live terminal")
+    }
+
+    func testWaitingMenuShowsAnswerButtons() {
+        app.launchArguments = ["-mock", "-screen", "terminal", "-tab", "t-ios"]
+        app.launch()
+        // Claude's permission menu on screen becomes tap buttons, the highlighted option first.
+        let yes = app.buttons["choice.1"]
+        XCTAssertTrue(yes.waitForExistence(timeout: 90), "menu shown as buttons")
+        XCTAssertTrue(app.buttons["choice.2"].exists, "second option")
+        XCTAssertTrue(yes.label.contains("Yes"), "option label read from the screen")
+        // Enter leads the key row, before Escape.
+        let enter = app.buttons["Return"], esc = app.buttons["Escape"]
+        XCTAssertTrue(enter.exists && esc.exists, "keys shown")
+        XCTAssertLessThan(enter.frame.minX, esc.frame.minX, "Enter comes first")
+        shot("term-menu")
+    }
+
     func testLandscapeSidePanel() {
         openDevTab()
         shot("term-portrait")

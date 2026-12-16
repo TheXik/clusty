@@ -35,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         BridgeController.shared.appLaunched()
         IslandController.shared.refresh()
-        // The attention bubble and desktop.json run whether the island is on or off.
+        // desktop.json runs whether the island is on or off.
         DesktopPresence.shared.start()
         AttentionWatcher.shared.start()
         // Roaming Clusty (UserDefaults `roam`, on by default).

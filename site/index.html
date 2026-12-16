@@ -19,11 +19,11 @@
 <meta property="og:image:alt" content="Clusty: your terminals and AI agents, in your pocket. A smiling cloud beside an iPhone listing terminal tabs and an Apple Watch asking to approve a command.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image:alt" content="Clusty: your terminals and AI agents, in your pocket. A smiling cloud beside an iPhone listing terminal tabs and an Apple Watch asking to approve a command.">
-<meta name="theme-color" content="#4c8fe6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0a1734" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#0A0F24">
 <link rel="icon" href="/favicon.png" type="image/png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="preload" href="/assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/BricolageGrotesque-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/InstrumentSans-Variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/css/site.css">
 <script type="application/ld+json">
 {
@@ -43,14 +43,12 @@
 </script>
 </head>
 <body>
-<!-- Deal: software. Hero: split, product UI on the brand sky. Nav nav-centre, footer footer-dark,
-     close close-word, rhythm surface-pairs, buttons pill, mark = Clusty app icon.
-     Moment: the how-it-works diagram, packets travel phone to relay to bridge. -->
+<!-- Design: DESIGN.md ("Night shift"). Signature: the pixel sky under the hero, one star per tab. -->
 <a class="skip" href="#main">Skip to content</a>
 
 <header class="nav">
   <div class="wrap">
-    <a class="brand" href="/" aria-label="Clusty home"><img src="/assets/img/clusty-icon-96.webp" alt="" width="30" height="30">Clusty</a>
+    <a class="brand" href="/" aria-label="Clusty home"><img src="/assets/img/clusty-happy-480.webp" alt="" width="34" height="34">Clusty</a>
     <ul class="nav__links">
       <li><a href="/#features">Features</a></li>
       <li><a href="/#pricing">Pricing</a></li>
@@ -68,15 +66,14 @@
 <main id="main">
 
 <section class="hero" id="top">
-  <div class="hero__sky" aria-hidden="true"><span style="width:420px;height:160px;left:-80px;top:22%"></span><span style="width:520px;height:200px;right:-120px;bottom:6%"></span></div>
   <div class="wrap">
     <div class="hero__text" data-enter>
       <p><span class="badge badge--on hero__badge">Public beta</span></p>
       <h1>Your terminals and AI agents, in your pocket.</h1>
       <p class="hero__lead">Clusty is a remote for the terminals on your computer, on iPhone, Apple Watch and Android. See what every agent is doing, get a push when one needs you, and answer from wherever you are.</p>
       <div class="hero__actions">
-        <a class="btn" href="/install/#quick-start">Start in 3 steps<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
-        <a class="btn btn--ghost" href="https://github.com/TheXik/clusty" rel="noopener">View on GitHub</a>
+        <a class="btn" href="/install/#quick-start">Install Clusty<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+        <a class="textlink" href="https://github.com/TheXik/clusty" rel="noopener">View on GitHub</a>
       </div>
       <ul class="hero__facts">
         <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>Free during the beta</li>
@@ -87,44 +84,26 @@
     </div>
 
     <div class="hero__stage">
-      <img class="hero__cloud" src="/assets/img/clusty-calm.webp" srcset="/assets/img/clusty-calm-480.webp 480w, /assets/img/clusty-calm.webp 720w" sizes="(max-width: 640px) 170px, (max-width: 1023px) 300px, 330px" alt="Clusty, a smiling white cloud" width="720" height="499" fetchpriority="high">
-      <div class="hero__phone">
-        <div class="phone" role="img" aria-label="The Clusty iPhone app listing five terminal tabs with their agent status">
-          <div class="phone__screen">
-            <span class="phone__island"></span>
-            <div class="phone__status"><span>9:41</span><svg viewBox="0 0 60 12" fill="currentColor" aria-hidden="true"><rect x="0" y="7" width="3" height="5" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/><rect x="34" y="1" width="22" height="10" rx="3" fill="none" stroke="currentColor"/><rect x="36" y="3" width="15" height="6" rx="1.5"/></svg></div>
-            <div class="app-top"><b>Terminals</b><small><span class="dot dot--on"></span>MacBook Pro, 5 tabs</small></div>
-            <div class="app-group">
-              <div class="app-group__name"><i style="background:#2f7cf6"></i>clusty</div>
-              <div class="app-row"><div><b>bridge</b><small>claude · ~/code/clusty/bridge</small></div><span class="chip chip--working">Working</span></div>
-              <div class="app-row"><div><b>ios</b><small>claude · ~/code/clusty/ios</small></div><span class="chip chip--waiting">Needs you</span></div>
-              <div class="app-row"><div><b>site</b><small>zsh · ~/code/clusty/site</small></div><span class="chip chip--idle">Idle</span></div>
-            </div>
-            <div class="app-group">
-              <div class="app-group__name"><i style="background:#1a9b62"></i>api</div>
-              <div class="app-row"><div><b>billing</b><small>codex · ~/code/api</small></div><span class="chip chip--done">Done</span></div>
-              <div class="app-row"><div><b>docs</b><small>gemini · ~/code/api/docs</small></div><span class="chip chip--working">Working</span></div>
-            </div>
-            <div class="app-tabbar" aria-hidden="true">
-              <span class="is-on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 9l3 3-3 3M12 15h5"/></svg>Tabs</span>
-              <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Voice</span>
-              <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>Ports</span>
-              <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>Server</span>
-            </div>
-          </div>
-        </div>
-      </div>
-      <div class="hero__watch">
-        <div class="watch" role="img" aria-label="Apple Watch asking whether Claude may run xcodebuild test, with Yes and No buttons">
-          <div class="watch__screen">
-            <small><span class="dot" style="background:#f5b544"></span>Tab 2 · ios</small>
-            <p>Claude wants to run a command</p>
-            <code>xcodebuild test</code>
-            <div class="watch__btns"><span>Yes</span><span>No</span></div>
-          </div>
-        </div>
+      <img class="hero__cloud" src="/assets/img/clusty-surprised-480.webp" alt="Clusty, surprised: an agent needs you" width="480" height="480" fetchpriority="high">
+      <div class="sessions" role="img" aria-label="The Clusty app listing terminal tabs. The ios tab needs you, with Yes and No buttons. bridge is working, billing is done, site is idle.">
+        <div class="sessions__head"><b>Terminals</b><span><span class="dot dot--on"></span>MacBook Pro, 5 tabs</span></div>
+        <div class="srow srow--hot"><div><b>ios</b><small>claude · ~/code/clusty/ios</small></div><div class="yn"><span>Yes</span><span>No</span></div></div>
+        <div class="srow"><div><b>bridge</b><small>claude · ~/code/clusty/bridge</small></div><span class="chip chip--working">working</span></div>
+        <div class="srow"><div><b>docs</b><small>gemini · ~/code/api/docs</small></div><span class="chip chip--working">working</span></div>
+        <div class="srow"><div><b>billing</b><small>codex · ~/code/api</small></div><span class="chip chip--done">done</span></div>
+        <div class="srow"><div><b>site</b><small>zsh · ~/code/clusty/site</small></div><span class="chip chip--idle">idle</span></div>
       </div>
     </div>
+  </div>
+
+  <div class="sky" aria-hidden="true">
+    <p class="sky__caption">your sky tonight: 5 tabs, 1 needs you</p>
+    <i class="star" style="left:12%;top:96px"><span>site</span></i>
+    <i class="star" style="left:30%;top:122px"><span>billing</span></i>
+    <i class="star star--wait" style="left:49%;top:72px"><span>ios</span></i>
+    <i class="star" style="left:67%;top:110px"><span>bridge</span></i>
+    <i class="star" style="left:85%;top:84px"><span>docs</span></i>
+    <div class="hills"><svg viewBox="0 0 150 21" preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M0 12h8V9h8V6h12V4h16v2h10v3h14V7h10V4h18V2h12v3h10v3h14V6h8v3h10v12H0z"/></svg></div>
   </div>
 </section>
 
@@ -135,8 +114,9 @@
       <p>Clusty mirrors each terminal tab as it is. When Claude Code stops to ask, the same prompt shows on your phone with Yes and No buttons.</p>
     </div>
     <div class="showcase">
+      <div>
+      <span class="frag-label">on your computer</span>
       <div class="mac" role="img" aria-label="A terminal on the computer where Claude Code asks permission to run the iOS tests">
-        <div class="mac__bar"><i></i><i></i><i></i></div>
         <div class="mac__tabs"><span>1 bridge</span><span class="is-on">2 ios</span><span>3 site</span><span>4 billing</span><span>5 docs</span></div>
 <div class="mac__body"><span class="dim">~/code/clusty/ios</span>
 <span class="acc">&gt;</span> run the ios tests and fix what fails
@@ -155,10 +135,10 @@
    3. No, and tell Claude what to do differently <span class="dim">(esc)</span>
 </div>
       </div>
-      <div class="phone term-phone" role="img" aria-label="The same prompt on the iPhone with Yes and No buttons, a key row and a message field">
-        <div class="phone__screen">
-          <span class="phone__island"></span>
-          <div class="phone__status"><span>9:41</span><svg viewBox="0 0 60 12" fill="currentColor" aria-hidden="true"><rect x="0" y="7" width="3" height="5" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="3" width="3" height="9" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1"/><rect x="34" y="1" width="22" height="10" rx="3" fill="none" stroke="currentColor"/><rect x="36" y="3" width="15" height="6" rx="1.5"/></svg></div>
+      </div>
+      <div class="frag-phone">
+      <span class="frag-label">on your phone</span>
+      <div class="term-card" role="img" aria-label="The same prompt in the Clusty app with Yes and No buttons, a key row and a message field">
           <div class="term-head"><b>ios</b><span class="chip chip--waiting">Needs you</span></div>
 <div class="term-view"><span class="acc">⏺</span> Bash(xcodebuild test
   -scheme Clusty)
@@ -177,9 +157,9 @@ Do you want to proceed?
   3. No, and tell Claude
      what to do differently</div>
           <div class="answer" aria-hidden="true"><span>Yes</span><span>No</span></div>
-          <div class="keys" aria-hidden="true"><span>esc</span><span>tab</span><span>^C</span><span>↑</span><span>↓</span></div>
+          <div class="keys" aria-hidden="true"><span>↵</span><span>↑</span><span>↓</span><span>esc</span><span>^C</span></div>
           <div class="compose" aria-hidden="true">Message Claude<i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/></svg></i></div>
-        </div>
+      </div>
       </div>
     </div>
   </div>
@@ -191,7 +171,7 @@ Do you want to proceed?
       <h2>Answer your agents from anywhere.</h2>
       <p>Clusty tells you the moment an agent stops to wait, and lets you reply without walking back to your desk.</p>
     </div>
-    <div class="cards">
+    <div class="cards cards--lead">
       <article class="card" data-loop>
         <div class="card__visual">
           <div class="lock" aria-hidden="true">
@@ -433,6 +413,10 @@ Do you want to proceed?
 </main>
 
 <footer class="closing">
+  <div class="sky sky--small" aria-hidden="true">
+    <i class="star" style="left:18%;top:30px"></i><i class="star" style="left:41%;top:54px"></i><i class="star" style="left:63%;top:24px"></i><i class="star" style="left:82%;top:44px"></i>
+    <div class="hills"><svg viewBox="0 0 150 21" preserveAspectRatio="none" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M0 12h8V9h8V6h12V4h16v2h10v3h14V7h10V4h18V2h12v3h10v3h14V6h8v3h10v12H0z"/></svg></div>
+  </div>
   <div class="wrap">
     <div>
       <div class="close__row">
@@ -442,11 +426,11 @@ Do you want to proceed?
         </div>
         <a class="btn" href="/install/#quick-start">Install Clusty<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
       </div>
-      <p class="close__word" aria-hidden="true"><img src="/assets/img/clusty-happy-360.webp" alt="" width="360" height="249">Clusty</p>
+      <p class="close__word" aria-hidden="true"><img src="/assets/img/clusty-sleepy-480.webp" alt="" width="480" height="480">Clusty</p>
     </div>
     <div>
       <div class="foot">
-        <div><a class="brand" href="/"><img src="/assets/img/clusty-icon-96.webp" alt="" width="30" height="30">Clusty</a><p>A phone and watch remote for the terminals and AI agents on your computer. Public beta.</p></div>
+        <div><a class="brand" href="/"><img src="/assets/img/clusty-happy-480.webp" alt="" width="34" height="34">Clusty</a><p>A phone and watch remote for the terminals and AI agents on your computer. Public beta.</p></div>
         <div><h3>Product</h3><ul><li><a href="/install/">Install</a></li><li><a href="/#pricing">Pricing</a></li><li><a href="/docs/">Docs</a></li><li><a href="https://github.com/TheXik/clusty" rel="noopener">GitHub</a></li></ul></div>
         <div><h3>Guides</h3><ul><li><a href="/docs/#pairing">Pairing</a></li><li><a href="/docs/#self-host">Self-hosting the relay</a></li><li><a href="/install/#troubleshooting">Troubleshooting</a></li><li><a href="mailto:clusty@lukashellesch.com">Support</a></li></ul></div>
         <div><h3>Trust</h3><ul><li><a href="/security/">Security</a></li><li><a href="/privacy/">Privacy</a></li><li><a href="/terms/">Terms</a></li></ul></div>
