@@ -78,7 +78,7 @@
           <a class="btn" data-testflight href="https://testflight.apple.com/join/ppEg2Byf" rel="noopener"><span style="--m:url(/assets/icons/apple.svg)" class="btn__ico" aria-hidden="true"></span>Join the TestFlight beta</a>
           <p class="tf-note" data-testflight-note>The TestFlight beta is open. Install TestFlight first, then tap the link.</p>
           <p class="pending" data-testflight-pending hidden><b>iPhone and Apple Watch:</b> the TestFlight link is not up yet. Check back here soon.</p>
-          <a class="btn btn--ghost" href="https://github.com/TheXik/clusty/releases/latest/download/clusty-android.apk"><span style="--m:url(/assets/icons/android.svg)" class="btn__ico" aria-hidden="true"></span>Download for Android</a>
+          <a class="btn btn--ghost" href="https://github.com/TheXik/clusty/releases/download/v0.1.8/clusty-android.apk"><span style="--m:url(/assets/icons/android.svg)" class="btn__ico" aria-hidden="true"></span>Download for Android</a>
         </div>
         <p>Open the Clusty app, scan the QR in your terminal and type the 6-digit code your phone shows. iPhone with iOS 26 (the Apple Watch app comes with it) or Android 9 or later, <a class="link" href="#android">how to install the APK</a>.</p>
       </li>
@@ -151,11 +151,12 @@
 
         <div class="tabpanel" role="tabpanel" id="android" aria-labelledby="t-p-android">
           <ol class="how">
-            <li><div><h3>Download the beta APK</h3><div class="app-btns"><a class="btn" href="https://github.com/TheXik/clusty/releases/latest/download/clusty-android.apk">Download clusty-android.apk</a></div><p>Android 9 or later. Open this page on your phone so the file lands there.</p></div></li>
+            <li><div><h3>Download the beta APK</h3><div class="app-btns"><a class="btn" href="https://github.com/TheXik/clusty/releases/download/v0.1.8/clusty-android.apk">Download clusty-android.apk</a></div><p>Android 9 or later. Open this page on your phone so the file lands there.</p></div></li>
             <li><div><h3>Allow the install</h3><p>Open the downloaded file. Android asks whether your browser or file app may install apps: tap Settings, turn on Allow from this source, go back and tap Install.</p></div></li>
             <li><div><h3>Scan the QR and confirm the code</h3><p>Run <code>clusty pair</code> on your computer and scan the QR in the app. Type the 6-digit code the phone shows into the terminal, then tap I typed it on my computer.</p></div></li>
           </ol>
-          <div class="note">In the Android beta, approvals use your fingerprint or face unlock. Push notifications and a watch app are not there yet. Google Play comes later.</div>
+          <p style="margin-top:18px">To check the file on a computer, run <code>shasum -a 256 clusty-android.apk</code>. Version 0.1.1 of the app gives <code style="overflow-wrap:anywhere">db5877d84f91761324f5fa04fb85ec570c2d05b156b322d73420ed3b7c69d223</code>. It is signed with the certificate <code style="overflow-wrap:anywhere">a57780723f5785f820ff7a5999d8a26ce8c8cf96cb051fc3747723efee29196c</code> (SHA-256), the same one for every update, and Android refuses an update signed by anyone else.</p>
+          <div class="note">In the Android beta, approvals use your fingerprint, your face or, from Android 11, the phone's screen lock PIN, so anyone who knows that PIN can approve too. Push notifications and a watch app are not there yet. Google Play comes later.</div>
         </div>
       </div>
     </div>

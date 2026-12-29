@@ -37,7 +37,7 @@ Check: `~/.local/bin/clusty doctor` lists what works, with a fix for each proble
 
 Tell the user to install the app:
 - iPhone: https://testflight.apple.com/join/ppEg2Byf (TestFlight beta, open now)
-- Android 9+: https://github.com/TheXik/clusty/releases/latest/download/clusty-android.apk (allow installs from this source when asked)
+- Android 9+: https://github.com/TheXik/clusty/releases/download/v0.1.8/clusty-android.apk (allow installs from this source when asked). Its SHA-256 is `db5877d84f91761324f5fa04fb85ec570c2d05b156b322d73420ed3b7c69d223`.
 
 ## 5. Pair the phone
 
@@ -53,9 +53,9 @@ In Any terminal mode, agents show up on the phone once the shims are loaded: tel
 
 ## 6. If something fails: send a problem report
 
-When a step fails and you cannot fix it in two tries, **ask the user first**: "Can I send a short problem report to the Clusty maintainer? It contains the step, the error and your OS, no personal data." Only send it if they say yes.
+When a step fails and you cannot fix it in two tries, prepare a problem report. First remove anything personal: replace the home folder path with `~`, drop usernames, hostnames, IP addresses, e-mail addresses, pairing links, tokens and keys. Keep the error text and the last 30 log lines at most. The bridge logs are in `~/.pajama/logs`.
 
-Before sending, remove anything personal: replace the home folder path with `~`, drop usernames, hostnames, IP addresses, tokens and keys. Keep the error text and the last 30 log lines at most. The bridge logs are in `~/.pajama/logs`.
+Then **show the user the exact JSON you want to send and ask**: "Can I send this problem report to the Clusty maintainer? It holds the step, the error, your OS and the log lines you see here. It goes to the maintainer's Slack and mailbox, together with the country you connect from." Send it only if they say yes, and send exactly what they saw. If they want something out, take it out and show it again.
 
 ```sh
 curl -sS -X POST https://report.clusty.lukashellesch.com/v1/report \
@@ -65,7 +65,7 @@ curl -sS -X POST https://report.clusty.lukashellesch.com/v1/report \
 
 Fields: `step` and `error` are required. Optional: `agent`, `os`, `clusty` (version), `tried`, `log` (max 3000 characters), `contact` (only if the user wants an answer and gives you an e-mail or GitHub name). The answer contains a report `id`, tell it to the user.
 
-Limits: 5 reports per hour. Without a working network, tell the user to open an issue at https://github.com/TheXik/clusty/issues instead.
+The server removes secrets, paths and addresses it recognises, but do not rely on that. Limits: 10 reports per day. Privacy: https://clusty.lukashellesch.com/privacy/#reports. Without a working network, tell the user to open an issue at https://github.com/TheXik/clusty/issues instead.
 
 ## 7. Finish
 

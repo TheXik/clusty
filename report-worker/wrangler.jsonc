@@ -14,5 +14,6 @@
   },
   // MAIL_TO is a secret (the maintainer's verified inbox), so no personal address is in the repo.
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["clusty-reports@notify.lukashellesch.com"] }],
-  "observability": { "enabled": true }
+  // No Workers Logs: they would keep the sender's IP address.
+  "observability": { "enabled": false }
 }

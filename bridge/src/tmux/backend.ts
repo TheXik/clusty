@@ -33,8 +33,13 @@ function separators(): { fs: string; rs: string } {
   return { fs: `<${r}|`, rs: `<${r}/>` };
 }
 
-/** tmux expands #{...} formats in names: "#" -> "##" keeps a name literal. */
-export const literal = (name: string): string => name.replace(/#/g, "##");
+/**
+ * Text for a name or start folder argument, kept literal. tmux expands #{...} and runs #(...) there, "##" is
+ * a plain "#". It leaves "#[" (a style) alone, so doubling that one would change the text. A ";" at the end
+ * of an argument would end the command.
+ */
+export const literal = (name: string): string =>
+  name.replace(/#+(\[)?/g, (m, style) => (style ? m : m + m)).replace(/;$/, "\\;");
 
 /** tmux ids ($3, @5, %7) <-> bridge ids (s3, w5, p7), which pass isSafeId. */
 export const toId = (raw: string): string => raw.replace(/^\$/, "s").replace(/^@/, "w").replace(/^%/, "p");
@@ -416,7 +421,8 @@ export class TmuxBackend extends EventEmitter implements TerminalBackend {
   async createTab(o: CreateTabOpts): Promise<{ tabId: string; sessionId: string; windowId: string }> {
     const target = o.groupId ? fromId(o.groupId, "s") : await this.ensureMain();
     const args = ["new-window", "-d", "-P", "-F", "#{window_id}\t#{pane_id}", "-t", `${target}:`];
-    if (o.cwd) args.push("-c", o.cwd);
+    // tmux expands formats in -c too: a folder named "x#(cmd)" would run cmd.
+    if (o.cwd) args.push("-c", literal(o.cwd));
     const [wid, pid] = (await this.run(args)).trim().split("\t");
     const tabId = toId(wid), sessionId = toId(pid);
     if (o.command) await this.sendText(sessionId, o.command + "\r");

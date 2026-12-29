@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSyn
 import os from 'node:os';
 import path from 'node:path';
 import { claudeKey } from './keys.ts';
+import { redactArgs } from '../src/audit.ts';
 import { createYapLord, dropTranscript, firstSentenceEnd } from '../src/yaplord.ts';
 import { FakeTerminalControl, demoTree } from '../src/fake.ts';
 import type { AgentServerMessage, ApprovalAnswer, ApprovalRequest } from '../src/types.ts';
@@ -269,6 +270,17 @@ test('audit log: 0600 JSON lines with lengths only, no utterance text and no scr
   assert.equal(appr.args.text.chars, 'my secret hunter2'.length);
   assert.equal(appr.allow, false);
   assert.equal(typeof events.find((e) => e.ev === 'turn').firstMsgMs, 'number');
+});
+
+test('audit log: every string argument is a length, only ids, key, kind, folder and color stay readable', () => {
+  const brief = { objective: 'my secret hunter2', context: 'my secret hunter2', done: 'x', task: 'my secret hunter2', title: 'hunter2', query: 'hunter2', somethingNew: 'hunter2' };
+  const out = redactArgs({ sessionId: 'sess-5', tabId: 't1', key: 'enter', kind: 'claude', cwd: '/code/app', group: 'WEB', index: 2, opt: undefined, list: ['hunter2'], ...brief });
+  assert.doesNotMatch(JSON.stringify(out), /hunter2/);
+  assert.deepEqual(out.objective, { chars: 17 });
+  assert.deepEqual([out.sessionId, out.tabId, out.key, out.kind, out.cwd, out.group, out.index], ['sess-5', 't1', 'enter', 'claude', '/code/app', { chars: 3 }, 2]);
+  assert.equal(redactArgs({ cwd: '/code/token: abc123' }).cwd, '/code/token: [redacted]');
+  const sentence = 'tell nobody about the merger';
+  for (const k of ['sessionId', 'tabId', 'id', 'key', 'kind', 'color', 'cwd', 'group']) assert.deepEqual(redactArgs({ [k]: sentence })[k], { chars: 28 }, k);
 });
 
 const init = (id: string) => ({ type: 'system', subtype: 'init', session_id: id, model: 'm', apiKeySource: 'ANTHROPIC_API_KEY', tools: [] });

@@ -9,6 +9,7 @@ import {
   type ErrCode, type Role,
 } from "../../client/src/protocol.ts";
 import { limits, type Env, type Limits } from "./env.ts";
+import { limiterKey } from "./limiter.ts";
 
 /** Per-socket state, kept in the WebSocket attachment so it survives hibernation. */
 interface Att {
@@ -23,6 +24,12 @@ interface Att {
   vk: string;
   /** Admitted with the one-time pairing verifier. */
   pair: boolean;
+  /** Id of the ConnectLimiter object of this socket's network, "" when unknown. Never the address. */
+  net: string;
+  /** Messages not charged to the network's daily budget yet. */
+  n: number;
+  /** UTC day on which the network's row budget was used up, 0 = not. */
+  over: number;
 }
 
 interface Meta {
@@ -47,8 +54,17 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS phones (vk TEXT PRIMARY KEY, added INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS push_tokens (vk TEXT NOT NULL, platform TEXT NOT NULL, env TEXT NOT NULL, token TEXT NOT NULL,
     updated INTEGER NOT NULL, PRIMARY KEY (vk, platform))`,
-  `CREATE TABLE IF NOT EXISTS push_log (ts INTEGER NOT NULL)`,
 ];
+
+/** Messages a socket may send before they are charged to its network's budget (one request per step). */
+const FRAME_STEP = 1000;
+/** A closing socket with fewer uncharged messages than this is not worth a request. */
+const FRAME_MIN = 100;
+/** Storage rows charged per write, upper bounds that include the budget's own row. */
+const ROWS = { claim: 25, phoneAdd: 6, pushToken: 4, push: 3 };
+
+/** Sends of this room: the last minute's times and today's count. */
+interface PushUse { recent: number[]; day: number; n: number }
 
 async function ed25519Verify(vk: Uint8Array, msg: Uint8Array, sig: Uint8Array): Promise<boolean> {
   try {
@@ -96,6 +112,7 @@ export class RoomDO extends DurableObject<Env> {
     this.sql.exec("INSERT INTO meta (id, room, bridge_vk, pair_vk, pair_exp, created, last_active, day, day_bytes) VALUES (1, ?, ?, ?, ?, ?, ?, ?, 0)",
       room, bridgeVk, pairVk, pairExp, now, now, dayOf(now));
     this.q = { day: dayOf(now), stored: 0 };
+    this.lastTouch = now;
   }
 
   private async destroy(code: number, reason: string, except?: WebSocket): Promise<void> {
@@ -106,10 +123,15 @@ export class RoomDO extends DurableObject<Env> {
     this.q = null;
   }
 
-  private touch(now: number, force = false): void {
-    if (!force && now - this.lastTouch < 3_600_000) return;
+  /** Records activity, at most one write per hour. The memory copy is gone after every hibernation. */
+  private touch(now: number): void {
+    if (now - this.lastTouch < 3_600_000) return;
+    const m = this.meta();
+    if (!m) return;
+    this.lastTouch = m.last_active;
+    if (now - m.last_active < 3_600_000) return;
     this.lastTouch = now;
-    if (this.meta()) this.sql.exec("UPDATE meta SET last_active = ? WHERE id = 1", now);
+    this.sql.exec("UPDATE meta SET last_active = ? WHERE id = 1", now);
   }
 
   // ---------- sockets ----------
@@ -137,9 +159,29 @@ export class RoomDO extends DurableObject<Env> {
   private closeWs(ws: WebSocket, code: number, reason: string): void {
     const a = this.att(ws);
     const wasOpen = a.st === 1;
-    if (a.st !== 2) this.setAtt(ws, { ...a, st: 2 });
+    if (a.st !== 2) this.markClosing(ws, a);
     try { ws.close(code, reason); } catch { /* already closed */ }
     if (wasOpen) this.notifyGone(a, ws);
+  }
+
+  /** Closing from now on. Its last uncharged messages still count, else reconnecting would be free. */
+  private markClosing(ws: WebSocket, a: Att): void {
+    this.setAtt(ws, { ...a, st: 2, n: 0 });
+    if (a.n >= FRAME_MIN) this.ctx.waitUntil(this.spend(a.net, "frames", a.n));
+  }
+
+  /**
+   * A message on a socket the relay already closed. A client that ignores the close can keep sending, and
+   * each message is billed, so they are charged too. Only a restart of the object ends such a socket, and
+   * it drops the room's other sockets as well, so that is done only once the network is out of budget: it
+   * cannot connect again to repeat it.
+   */
+  private async afterClose(ws: WebSocket, a: Att): Promise<void> {
+    a.n++;
+    if (a.n < FRAME_STEP) return this.setAtt(ws, a);
+    const n = a.n;
+    this.setAtt(ws, { ...a, n: 0 });
+    if ((await this.spend(a.net, "frames", n)) === "no") this.ctx.abort("closed socket keeps sending");
   }
 
   private notifyGone(a: Att, ws: WebSocket): void {
@@ -164,6 +206,33 @@ export class RoomDO extends DurableObject<Env> {
   }
 
   // ---------- quotas ----------
+
+  /** Takes from the daily budget of a client network (limiter.ts). Only "ok" allows anything. */
+  private async spend(net: string, kind: "frames" | "rows", n: number): Promise<"ok" | "no" | "failed"> {
+    if (!net || !this.env.LIMITER) return "ok";
+    try { return (await this.env.LIMITER.get(this.env.LIMITER.idFromString(net)).spend(kind, n)) ? "ok" : "no"; } catch { return "failed"; }
+  }
+
+  /** Charges a socket's messages without holding them up. Out of budget: the socket closes. */
+  private chargeFrames(ws: WebSocket, a: Att): void {
+    const n = a.n;
+    this.setAtt(ws, { ...a, n: 0 });
+    this.ctx.waitUntil(this.spend(a.net, "frames", n).then((r) => { if (r !== "ok") this.closeWs(ws, CLOSE.QUOTA, "daily quota"); }));
+  }
+
+  /**
+   * Asks for storage rows before a write. Blocks the room meanwhile, so messages stay in order and a
+   * flood asks once: the first no is remembered on the socket. A failed request is not, the next write asks again.
+   */
+  private allowRows(ws: WebSocket, n: number, now: number): Promise<boolean> {
+    return this.ctx.blockConcurrencyWhile(async () => {
+      const a = this.att(ws);
+      if (a.over === dayOf(now)) return false;
+      const r = await this.spend(a.net, "rows", n);
+      if (r === "no") this.setAtt(ws, { ...this.att(ws), over: dayOf(now) });
+      return r === "ok";
+    });
+  }
 
   /** Token bucket over all frames of the room. false = over the limit. */
   private takeFrame(now: number): boolean {
@@ -250,7 +319,7 @@ export class RoomDO extends DurableObject<Env> {
       if (this.phones().length === 0) return this.destroy(CLOSE.ROOM_GONE, "pairing expired");
     }
     this.flushBytes();
-    if (this.open("bridge").length + this.open("phone").length > 0) this.touch(now, true);
+    if (this.open("bridge").length + this.open("phone").length > 0) this.touch(now);
     const m2 = this.meta()!;
     if (m2.last_active + this.lim.idleMs <= now) return this.destroy(CLOSE.ROOM_GONE, "idle");
     await this.ctx.storage.deleteAlarm();
@@ -276,7 +345,9 @@ export class RoomDO extends DurableObject<Env> {
     this.ctx.acceptWebSocket(server, [role, `ch:${ch}`]);
     const nonce = new Uint8Array(32);
     crypto.getRandomValues(nonce);
-    this.setAtt(server, { role, st: 0, nonce: toB64url(nonce), room, at: now, ch, vk: "", pair: false });
+    const ip = req.headers.get("cf-connecting-ip");
+    const net = ip && this.env.LIMITER ? this.env.LIMITER.idFromName(limiterKey(ip)).toString() : "";
+    this.setAtt(server, { role, st: 0, nonce: toB64url(nonce), room, at: now, ch, vk: "", pair: false, net, n: 0, over: 0 });
     server.send(JSON.stringify({ t: "challenge", v: RELAY_VERSION, nonce: toB64url(nonce) }));
     await this.schedule(now);
     return new Response(null, { status: 101, webSocket: client });
@@ -286,7 +357,7 @@ export class RoomDO extends DurableObject<Env> {
 
   async webSocketMessage(ws: WebSocket, msg: string | ArrayBuffer): Promise<void> {
     const a = this.att(ws);
-    if (a.st === 2) return;
+    if (a.st === 2) return this.afterClose(ws, a);
     const now = Date.now();
     const size = typeof msg === "string" ? msg.length : msg.byteLength;
     if (!this.takeFrame(now)) return this.closeWs(ws, CLOSE.QUOTA, "rate");
@@ -294,6 +365,9 @@ export class RoomDO extends DurableObject<Env> {
       if (typeof msg !== "string" || size > MAX_CONTROL_BYTES) return this.closeWs(ws, CLOSE.DENIED, "denied");
       return this.admit(ws, a, msg, now);
     }
+    a.n++;
+    if (a.n >= FRAME_STEP) this.chargeFrames(ws, a);
+    else this.setAtt(ws, a);
     if (!this.addBytes(size, now)) {
       for (const w of this.ctx.getWebSockets()) this.closeWs(w, CLOSE.QUOTA, "daily quota");
       return;
@@ -309,15 +383,16 @@ export class RoomDO extends DurableObject<Env> {
   async webSocketClose(ws: WebSocket, code: number): Promise<void> {
     const a = this.att(ws);
     if (a.st !== 2) {
-      this.setAtt(ws, { ...a, st: 2 });
+      this.markClosing(ws, a);
       if (a.st === 1) this.notifyGone(a, ws);
-    }
+    } else if (a.n >= FRAME_MIN) this.markClosing(ws, a);
     try { ws.close(code === 1005 || code === 1006 ? 1000 : code, "bye"); } catch { /* done */ }
   }
 
   async webSocketError(ws: WebSocket): Promise<void> {
     const a = this.att(ws);
-    if (a.st === 1) { this.setAtt(ws, { ...a, st: 2 }); this.notifyGone(a, ws); }
+    if (a.st === 1) { this.markClosing(ws, a); this.notifyGone(a, ws); }
+    else if (a.n >= FRAME_MIN) this.markClosing(ws, a);
   }
 
   // ---------- admission ----------
@@ -363,6 +438,10 @@ export class RoomDO extends DurableObject<Env> {
     // The socket may have been closed (timeout) while we awaited.
     if (this.att(ws).st !== 0) return;
     if (!match) return deny();
+    if (claim && !this.meta()) {
+      if (!(await this.allowRows(ws, ROWS.claim, now))) return this.closeWs(ws, CLOSE.QUOTA, "daily quota");
+      if (this.att(ws).st !== 0) return;
+    }
     // A second claim racing for the same room: the first one won.
     if (claim && this.meta()) return deny();
     if (claim) this.create(a.room, claim.bridge, claim.pair, claim.pairExp, now);
@@ -370,7 +449,8 @@ export class RoomDO extends DurableObject<Env> {
 
     const na: Att = { ...a, st: 1, vk: match.vk, pair: match.pair };
     this.setAtt(ws, na);
-    this.touch(now, true);
+    this.touch(now);
+    this.sql.exec("DROP TABLE IF EXISTS push_log"); // older rooms kept every push time here
     if (a.role === "bridge") {
       for (const old of this.open("bridge")) if (old !== ws) this.closeWs(old, CLOSE.REPLACED, "replaced");
       const phones = this.open("phone").map((p) => ({ ch: this.att(p).ch, pairing: this.att(p).pair }));
@@ -426,11 +506,10 @@ export class RoomDO extends DurableObject<Env> {
 
     switch (j.t) {
       case "pairDone": {
-        const m = this.meta();
         const vk = vkArg();
         const target = typeof j.ch === "number" ? this.phoneByCh(j.ch) : null;
         if (!vk) return err(ERR.BAD_REQUEST);
-        if (!m?.pair_vk || !target || !this.att(target).pair) return err(ERR.STATE);
+        if (!target || !this.att(target).pair || !this.meta()?.pair_vk) return err(ERR.STATE);
         if (!this.addPhone(vk, now)) return err(ERR.LIMIT);
         this.sql.exec("UPDATE meta SET pair_vk = NULL, pair_exp = NULL WHERE id = 1");
         this.setAtt(target, { ...this.att(target), vk, pair: false });
@@ -440,6 +519,10 @@ export class RoomDO extends DurableObject<Env> {
       case "phoneAdd": {
         const vk = vkArg();
         if (!vk) return err(ERR.BAD_REQUEST);
+        const have = this.phones();
+        if (have.includes(vk)) return ok();
+        if (have.length >= this.lim.maxPhoneVerifiers) return err(ERR.LIMIT);
+        if (!(await this.allowRows(ws, ROWS.phoneAdd, now))) return err(ERR.RATE);
         return this.addPhone(vk, now) ? ok() : err(ERR.LIMIT);
       }
       case "phoneRemove": {
@@ -468,6 +551,10 @@ export class RoomDO extends DurableObject<Env> {
         if (!PUSH_PLATFORMS.includes(platform as never) || !PUSH_ENVS.includes(env as never)) return err(ERR.BAD_REQUEST);
         if (platform === "apns" ? !isApnsToken(token) : !isFcmToken(token)) return err(ERR.BAD_REQUEST);
         const tok = platform === "apns" ? String(token).toLowerCase() : String(token);
+        // Phones send their token on every connect: an unchanged one writes nothing.
+        const cur = this.sql.exec("SELECT env, token FROM push_tokens WHERE vk = ? AND platform = ?", a.vk, platform as string).toArray()[0];
+        if (cur && cur.env === env && cur.token === tok) return ok();
+        if (!(await this.allowRows(ws, ROWS.pushToken, now))) return err(ERR.RATE);
         this.sql.exec("INSERT OR REPLACE INTO push_tokens (vk, platform, env, token, updated) VALUES (?, ?, ?, ?, ?)", a.vk, platform as string, env as string, tok, now);
         return ok();
       }
@@ -498,11 +585,12 @@ export class RoomDO extends DurableObject<Env> {
     if (!this.env.PUSH) return err(ERR.PUSH_OFF);
     const tokens = this.sql.exec("SELECT vk, platform, env, token FROM push_tokens").toArray();
     if (!tokens.length) return err(ERR.NO_TOKENS);
-    this.sql.exec("DELETE FROM push_log WHERE ts <= ?", now - 86_400_000);
-    const lastMin = Number(this.sql.exec("SELECT COUNT(*) AS n FROM push_log WHERE ts > ?", now - 60_000).one().n);
-    const lastDay = Number(this.sql.exec("SELECT COUNT(*) AS n FROM push_log").one().n);
-    if (lastMin >= this.lim.pushPerMin || lastDay >= this.lim.pushPerDay) return err(ERR.RATE);
-    this.sql.exec("INSERT INTO push_log (ts) VALUES (?)", now);
+    const use = this.ctx.storage.kv.get<PushUse>("push") ?? { recent: [], day: 0, n: 0 };
+    const recent = use.recent.filter((t) => now - t < 60_000);
+    const today = use.day === dayOf(now) ? use.n : 0;
+    if (recent.length >= this.lim.pushPerMin || today >= this.lim.pushPerDay) return err(ERR.RATE);
+    if (!(await this.allowRows(ws, ROWS.push, now))) return err(ERR.RATE);
+    this.ctx.storage.kv.put("push", { recent: [...recent, now], day: dayOf(now), n: today + 1 } satisfies PushUse);
 
     let sent = 0;
     let failed = 0;

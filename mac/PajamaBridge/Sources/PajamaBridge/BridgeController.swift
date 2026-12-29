@@ -107,11 +107,16 @@ final class BridgeController: ObservableObject {
         }
     }
 
-    /// Stand-in executable for testing (env PAJAMA_BRIDGE_COMMAND or the bridgeCommand default).
+    /// Stand-in executable for testing (env PAJAMA_BRIDGE_COMMAND or the bridgeCommand default). Only in
+    /// developer builds: the released app runs its own signed clusty or a checkout, never a command from a setting.
     var standIn: String? {
+        #if CLUSTY_RELEASE
+        return nil
+        #else
         let env = ProcessInfo.processInfo.environment["PAJAMA_BRIDGE_COMMAND"]
         let v = (env?.isEmpty == false ? env : nil) ?? UserDefaults.standard.string(forKey: "bridgeCommand")
         return (v?.isEmpty == false) ? v : nil
+        #endif
     }
 
     var port: Int { PortCheck.bridgePort() }

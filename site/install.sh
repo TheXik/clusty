@@ -9,7 +9,7 @@
 # (it does not start them). Nothing runs as root, nothing outside your home.
 #
 # Environment:
-#   CLUSTY_VERSION=1.2.3      a specific release (default: the latest)
+#   CLUSTY_VERSION=1.2.3      a specific release, also an older one than you have (default: the latest)
 #   CLUSTY_INSTALL_DIR=<dir>  where the binary goes (default: ~/.local/bin)
 #   CLUSTY_RELEASES_URL=<url> another release host laid out like GitHub's (used by the tests)
 #   CLUSTY_NO_UNITS=1         skip the systemd user units on Linux
@@ -44,9 +44,10 @@ if [ "$os" = darwin ] && [ "$arch" = x64 ] && [ "$(sysctl -n sysctl.proc_transla
 fi
 
 if command -v curl >/dev/null 2>&1; then
-  fetch() { curl -fsSL --connect-timeout 20 --max-time 600 --retry 2 -o "$2" "$1"; }
+  # The curl of macOS 26 exits 0 on a 404 when --retry is set, so a missing or empty file counts as failed too.
+  fetch() { curl -fsSL --connect-timeout 20 --max-time 600 --retry 2 -o "$2" "$1" && [ -s "$2" ]; }
 elif command -v wget >/dev/null 2>&1; then
-  fetch() { wget -q -T 60 -t 2 -O "$2" "$1"; }
+  fetch() { wget -q -T 60 -t 2 -O "$2" "$1" && [ -s "$2" ]; }
 else
   die "needs curl or wget"
 fi
@@ -89,6 +90,38 @@ version="${asset#clusty-}"
 version="${version%-"$os"-"$arch".tar.gz}"
 printf '%s' "$want" | grep -Eq '^[0-9a-f]{64}$' || die "SHA256SUMS line for $asset is malformed"
 
+# The signature also covers old releases, so somebody who controls the release host could offer one with a
+# known bug as "latest". Take only the version that was asked for, and never go back on your own.
+dir="${CLUSTY_INSTALL_DIR:-$HOME/.local/bin}"
+if [ -n "${CLUSTY_VERSION:-}" ]; then
+  [ "$version" = "${CLUSTY_VERSION#v}" ] || die "asked for ${CLUSTY_VERSION#v}, but the signed release is $version. Nothing was installed."
+elif [ -x "$dir/clusty" ]; then
+  # The installed file may be broken: it gets no input (with curl | sh, stdin is this script) and 5 seconds.
+  "$dir/clusty" --version < /dev/null > "$tmp/have" 2>/dev/null &
+  pid=$!
+  (sleep 5; kill -9 "$pid") > /dev/null 2>&1 &
+  dog=$!
+  wait "$pid" 2>/dev/null || true
+  kill "$dog" 2>/dev/null || true
+  have="$(sed -n 's/^clusty \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*[0-9A-Za-z.+-]*\).*/\1/p' "$tmp/have" | head -1)"
+  [ -n "$have" ] || die "$dir/clusty does not say which version it is, so this cannot tell whether $version is newer. Nothing was installed. To replace it, run this again with CLUSTY_VERSION=$version."
+  # Numbers first, then 1.2.3-rc.1 counts as older than 1.2.3.
+  order="$(printf '%s %s\n' "$version" "$have" | awk '{
+    na = split($1, a, /[.+-]/); nb = split($2, b, /[.+-]/); r = "same"
+    for (i = 1; i <= 3 && r == "same"; i++) if (a[i] + 0 != b[i] + 0) r = (a[i] + 0 < b[i] + 0) ? "older" : "newer"
+    if (r == "same" && na > 3 && nb == 3) r = "older"
+    if (r == "same" && na == 3 && nb > 3) r = "newer"
+    for (i = 4; (i <= na || i <= nb) && r == "same"; i++) {
+      if (a[i] ~ /^[0-9]+$/ && b[i] ~ /^[0-9]+$/) { if (a[i] + 0 != b[i] + 0) r = (a[i] + 0 < b[i] + 0) ? "older" : "newer" }
+      else if (a[i] "" != b[i] "") r = (a[i] "" < b[i] "") ? "older" : "newer"
+    }
+    print r }' || true)"
+  [ -n "$order" ] || die "could not compare version $version with the installed $have (is awk missing?). Nothing was installed. To go on, run this again with CLUSTY_VERSION=$version."
+  if [ "$order" = older ]; then
+    die "the latest release is $version, but you have the newer $have. Nothing was installed. To go back on purpose, run this again with CLUSTY_VERSION=$version."
+  fi
+fi
+
 say "Downloading $asset ..."
 fetch "$base/$asset" "$tmp/$asset" || die "could not download $base/$asset"
 got="$(sha256 "$tmp/$asset")"
@@ -100,7 +133,6 @@ tar -xzf "$tmp/$asset" -C "$tmp/x"
 src="$tmp/x/clusty-$version-$os-$arch"
 [ -f "$src/clusty" ] || die "$asset does not contain clusty"
 
-dir="${CLUSTY_INSTALL_DIR:-$HOME/.local/bin}"
 mkdir -p "$dir"
 # Temp file plus rename: a running clusty keeps its old file, nobody sees half a binary.
 cp "$src/clusty" "$dir/.clusty.new.$$"

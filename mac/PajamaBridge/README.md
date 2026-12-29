@@ -96,6 +96,7 @@ The stand-in prints real bridge log lines and exits on SIGINT. Add `-islandPinne
 session without AppleScript, also while iTerm2 is in the background. `PAJAMA_HOME=<folder>` points accounts.json
 and usage files elsewhere. `defaults write com.lukashellesch.PajamaBridge bridgeCommand <path>`
 sets the same thing persistently (`defaults delete com.lukashellesch.PajamaBridge bridgeCommand` to undo).
+Both work only in developer builds. `build.sh --release` leaves them out.
 
 `mac/PajamaBridge/scripts/fake-attention.sh [waiting|done|many|clear]` writes a sample `~/.pajama/attention.json` so Clusty's
 attention moods (docs/attention.md) show without the bridge. A running bridge rewrites that file on its next change, so run it after the bridge is up.

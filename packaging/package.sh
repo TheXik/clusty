@@ -23,6 +23,9 @@ done
 [ -n "$VERSION" ] || VERSION="$(tr -d '[:space:]' < "$DIST/VERSION")"
 # Placeholder on purpose (.invalid): set the real maintainer line in CI (docs/RELEASING.md).
 CLUSTY_DEB_MAINTAINER="${CLUSTY_DEB_MAINTAINER:-Clusty maintainers <maintainer@example.invalid>}"
+# It goes through sed into a YAML file below, so nothing but a plain "Name <email>" is let in.
+maintainer_left="$(printf '%s' "$CLUSTY_DEB_MAINTAINER" | tr -d "A-Za-z0-9 .@<>_+'-")"
+[ -z "$maintainer_left" ] || { echo "CLUSTY_DEB_MAINTAINER has to be a plain \"Name <email>\"" >&2; exit 1; }
 
 sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 
@@ -71,7 +74,8 @@ The Clusty Mac app (DMG) already contains this binary.
 EOF
     ;;
   esac
-  (cd "$DIST/.build/pkg" && tar -cf - "$name" | gzip -9 -n > "$DIST/$name.tar.gz")
+  # Plain ustar without extension records: scripts/compare-release.py accepts nothing else.
+  (cd "$DIST/.build/pkg" && COPYFILE_DISABLE=1 tar --format=ustar -cf - "$name" | gzip -9 -n > "$DIST/$name.tar.gz")
   echo "tarball $name.tar.gz"
 
   case "$target" in linux-*) ;; *) continue ;; esac

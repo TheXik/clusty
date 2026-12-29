@@ -11,7 +11,9 @@
     "bindings": [{ "name": "ROOMS", "class_name": "RoomDO" }, { "name": "LIMITER", "class_name": "ConnectLimiter" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomDO"] }, { "tag": "v2", "new_sqlite_classes": ["ConnectLimiter"] }],
-  // LIMITER: exact per-IP (IPv6 per /64) limit, 60 new connections a minute (far above a real bridge, phone and watch).
+  // LIMITER: per client network (IPv4 address, IPv6 /48): 60 new connections a minute (far above a real bridge,
+  // phone and watch) and the NET_* budget per UTC day, so one network cannot use up the account's Durable Object quotas.
+  // Refused connects still cost Worker requests: the zone's rate limiting rule has to stay on this host.
   // Push credentials live only in the push worker, reached through this binding.
   "services": [{ "binding": "PUSH", "service": "clusty-push" }],
   "vars": {
@@ -20,7 +22,10 @@
     "BYTES_PER_DAY": "1073741824",
     "IDLE_DAYS": "30",
     "PUSH_PER_MIN": "6",
-    "PUSH_PER_DAY": "300"
+    "PUSH_PER_DAY": "300",
+    "NET_CONNECTS_PER_DAY": "5000",
+    "NET_FRAMES_PER_DAY": "1000000",
+    "NET_ROWS_PER_DAY": "5000"
   },
   // Relay-blind and log-free: no Workers Logs, no Logpush, no source maps upload.
   "observability": { "enabled": false },

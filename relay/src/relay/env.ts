@@ -13,6 +13,9 @@ export interface Env {
   IDLE_DAYS?: string;
   PUSH_PER_MIN?: string;
   PUSH_PER_DAY?: string;
+  NET_CONNECTS_PER_DAY?: string;
+  NET_FRAMES_PER_DAY?: string;
+  NET_ROWS_PER_DAY?: string;
 }
 
 export interface Limits {
@@ -22,6 +25,10 @@ export interface Limits {
   idleMs: number;
   pushPerMin: number;
   pushPerDay: number;
+  /** Per client network and UTC day (limiter.ts), over all its rooms. */
+  netConnectsPerDay: number;
+  netFramesPerDay: number;
+  netRowsPerDay: number;
   /** Fixed, not configurable. */
   maxPhoneVerifiers: number;
   maxPhoneSockets: number;
@@ -43,6 +50,9 @@ export function limits(env: Env): Limits {
     idleMs: num(env.IDLE_DAYS, 30) * 86_400_000,
     pushPerMin: num(env.PUSH_PER_MIN, 6),
     pushPerDay: num(env.PUSH_PER_DAY, 300),
+    netConnectsPerDay: num(env.NET_CONNECTS_PER_DAY, 5_000),
+    netFramesPerDay: num(env.NET_FRAMES_PER_DAY, 1_000_000),
+    netRowsPerDay: num(env.NET_ROWS_PER_DAY, 5_000),
     maxPhoneVerifiers: 4,
     maxPhoneSockets: 8,
     maxPending: 8,

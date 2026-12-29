@@ -205,7 +205,7 @@ test("Live Activity: counts pushed on change, coalesced to one per 10 s", async 
 
 /** A permission dialog as Claude draws it, for the push's prompt details. */
 function dialogScreen(tool: string, header: string, target: string): string {
-  return ["", `⏺ ${tool}(${target})`, "", "─".repeat(320), ` ${header}`, "", `   ${target}`, "", " Do you want to proceed?", " ❯ 1. Yes", "   2. No", ""].join("\n");
+  return ["", `⏺ ${tool}(${target})`, "", "─".repeat(320), ` ${header}`, "", ` ${tool === "Read" ? `Read(${target})` : target}`, "", " Do you want to proceed?", " ❯ 1. Yes", "   2. No", ""].join("\n");
 }
 
 test("waiting alert: tool and command sealed for relay phones, hash only to Apple, Yes only for read-only", async (t) => {

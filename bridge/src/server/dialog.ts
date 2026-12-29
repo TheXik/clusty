@@ -85,14 +85,17 @@ function locateDialog(screen: string): { dialog: Dialog; rows: string[]; top: nu
 }
 
 /**
- * Tools whose prompt may be approved without opening the app (notification Yes, watch). They only
- * read local files. Not WebFetch or WebSearch (they send data out), not Bash, not any edit.
+ * The dialog's own header (its first row) to the tool behind it. Only Claude Code writes that row. The
+ * transcript above the dialog is never used: Claude's sentences are drawn with the same "⏺" as its tool
+ * calls, so injected text there could name any tool.
  */
-export const READ_ONLY_TOOLS: readonly string[] = ["Read", "Grep", "Glob", "LS", "NotebookRead"];
-/** A dialog header ("Bash command", "Edit file", ...) that names a step with side effects. */
-const SIDE_EFFECT_HEADER_RE = /command|edit|create|write|delete|fetch|web|tool use|mcp/i;
-/** Claude's own tool call line, drawn right above its permission dialog: "⏺ Read(src/a.ts)". */
-const TOOL_LINE_RE = /^⏺ ([A-Za-z][A-Za-z0-9_]{0,63})\((.*)$/;
+const HEADER_TOOLS: ReadonlyMap<string, string> = new Map([
+  ["Bash command", "Bash"], ["Read file", "Read"], ["Edit file", "Edit"], ["Create file", "Write"], ["Overwrite file", "Write"],
+]);
+/** A prompt raised by a subagent: "Bash command · from the general-purpose agent". */
+const AGENT_SUFFIX_RE = / · from the .{1,80} agent$/;
+/** The whole body of a read prompt: "Read(/path/to/file)" and nothing else. */
+const READ_BODY_RE = /^Read\((.+)\)$/;
 /** Separator rows inside the dialog. */
 const DASH_RE = /^\s*╌+\s*$/;
 export const PROMPT_COMMAND_MAX = 100;
@@ -100,18 +103,23 @@ export const PROMPT_COMMAND_MAX = 100;
 export interface PromptInfo {
   /** parseDialog's hash of the dialog. */
   hash: string;
-  /** Tool name from the tool call line above the dialog, null when there is none. */
+  /** Tool name from the dialog's own header (HEADER_TOOLS), null for any other header. */
   tool: string | null;
-  /** One line, at most PROMPT_COMMAND_MAX code points: the command (Bash) or the target (other tools). */
+  /** One line, at most PROMPT_COMMAND_MAX code points: the command (Bash), the target, or header plus body when tool is null. */
   command: string;
-  /** Approvable without opening the app: a READ_ONLY_TOOLS tool under a header without side effects. */
+  /**
+   * Approvable without opening the app (notification Yes, watch): exactly Claude's "Read file" dialog for
+   * one Read(...) call, which only reads a local file, with the whole path in `command`. Every other dialog
+   * needs the app.
+   */
   readOnly: boolean;
 }
 
-/** One line of program text for a lock screen: no control or bidi characters, single spaces, capped. */
+/** One line of program text for a lock screen: no control or bidi characters, single spaces, "…" where it was cut. */
 export function promptLine(s: string, max = PROMPT_COMMAND_MAX): string {
   const one = s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, " ").replace(/\s+/g, " ").trim();
-  return [...one].slice(0, max).join("");
+  const chars = [...one];
+  return chars.length > max ? `${chars.slice(0, max - 1).join("")}…` : one;
 }
 
 /** What a permission dialog on screen asks: tool, command, hash, and whether it is read-only. Null without a dialog. */
@@ -119,17 +127,6 @@ export function promptInfo(screen: string): PromptInfo | null {
   const at = locateDialog(screen);
   if (!at) return null;
   const { dialog, rows, top, q } = at;
-  // The tool call line: the nearest column-0 row above the border, past blanks and indented rows
-  // (its own wrapped arguments, "⎿ Waiting…"). Anything else at column 0 first means no tool line.
-  let tool: string | null = null;
-  let args = "";
-  for (let i = top - 1; i >= Math.max(0, top - 40); i--) {
-    const r = rows[i];
-    if (!r.trim() || /^\s/.test(r)) continue;
-    const m = TOOL_LINE_RE.exec(r);
-    if (m) { tool = m[1]; args = m[2].replace(/\)$/, ""); }
-    break;
-  }
   const inner = rows.slice(top + 1, q);
   const header = (inner[0] ?? "").trim();
   const body = inner.slice(1).filter((r) => !/^ Tip:/.test(r));
@@ -139,10 +136,13 @@ export function promptInfo(screen: string): PromptInfo | null {
     else sections[sections.length - 1].push(r.replace(/^\s*│\s?/, "").trim());
   }
   const join = (rs: string[] | undefined) => (rs ?? []).filter(Boolean).join(" ");
-  const bash = tool === "Bash" || /command/i.test(header);
-  const command = promptLine((bash ? join(sections[1]) || join(sections[0]) : join(sections[0]) || join(sections[1])) || args);
-  const readOnly = tool !== null && READ_ONLY_TOOLS.includes(tool) && !!header && !SIDE_EFFECT_HEADER_RE.test(header);
-  return { hash: dialog.hash, tool, command, readOnly };
+  const tool = HEADER_TOOLS.get(header.replace(AGENT_SUFFIX_RE, "")) ?? null;
+  const read = READ_BODY_RE.exec(join(sections.flat()));
+  // An unknown dialog keeps its header, so the alert says what it is ('Use skill "notes"? ...').
+  const what = tool === "Bash" ? join(sections[1]) || join(sections[0])
+    : tool === "Read" && read ? read[1]
+    : [tool === null ? header : "", join(sections[0]) || join(sections[1])].filter(Boolean).join(" ");
+  return { hash: dialog.hash, tool, command: promptLine(what), readOnly: header === "Read file" && read !== null && promptLine(read[1]) === promptLine(read[1], Infinity) };
 }
 
 export type DialogVerdict = { ok: true } | { ok: false; code: "E_TARGET_CHANGED" | "E_OPTION_REFUSED"; message: string };

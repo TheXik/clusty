@@ -105,8 +105,8 @@ export async function open(room: string, role: string, extra: Record<string, str
 }
 
 /** Answers the challenge with a signature from `key`. Returns the socket (admitted or about to be closed). */
-export async function admit(room: Uint8Array, role: Role, key: AdmitKey, claim?: Record<string, unknown>): Promise<Sock> {
-  const s = await open(toHex(room), role);
+export async function admit(room: Uint8Array, role: Role, key: AdmitKey, claim?: Record<string, unknown>, extra: Record<string, string> = {}): Promise<Sock> {
+  const s = await open(toHex(room), role, extra);
   const ch = await s.text("challenge");
   const nonce = Uint8Array.from(atob(String(ch.nonce).replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
   s.send({ t: "auth", v: 2, sig: toB64url(signAdmission(key, role, nonce, room)), ...(claim ? { claim } : {}) });

@@ -303,7 +303,7 @@ ct        = b64url(sealed)
 {"t":"push","id":"p1","ct":"<b64url>","collapseId":"<optional, [A-Za-z0-9_-]{1,64}>"}
 ```
 
-The relay checks the format, then the rate limits (**6 per minute and 300 per 24 hours per room**, counted per request, not per token), then sends the request to every token in the room through the push worker, and replies:
+The relay checks the format, then the rate limits (**6 per minute and 300 per UTC day per room**, counted per request, not per token), then sends the request to every token in the room through the push worker, and replies:
 
 ```json
 {"t":"pushResult","id":"p1","sent":1,"failed":0,"pruned":0}
@@ -366,13 +366,13 @@ A library that randomizes Ed25519 signatures produces a different but valid admi
 | 4409 | `replaced` | a newer bridge, or more than 8 phone sockets |
 | 4410 | `room deleted`, `idle`, `pairing expired` | `deleteRoom`, idle reaper, pairing expired without a phone |
 | 4413 | `frame size`, `control too big` | binary frame outside the size bounds, or a text frame over 8192 bytes |
-| 4429 | `rate`, `daily quota` | frame rate or daily byte quota exceeded |
+| 4429 | `rate`, `daily quota` | frame rate or daily byte quota exceeded, or the client network's budget for the day is used up (section 14) |
 
 Clients SHOULD reconnect with backoff (1 s doubling to 60 s, with jitter) after 4400, 4408, 4409 and 4429, and MUST NOT reconnect automatically after 4401 with the same key more than a few times, 4403 or 4410 (pair again).
 
 ### `err` codes in replies to ops
 
-`E_BAD_REQUEST` (malformed field), `E_ROLE` (op of the other role), `E_STATE` (wrong state, for example `pairDone` without a pairing, `pushToken` on a pairing socket), `E_LIMIT` (verifier limit), `E_RATE` (push rate), `E_PUSH_OFF`, `E_NO_TOKENS`, `E_UNKNOWN_OP`.
+`E_BAD_REQUEST` (malformed field), `E_ROLE` (op of the other role), `E_STATE` (wrong state, for example `pairDone` without a pairing, `pushToken` on a pairing socket), `E_LIMIT` (verifier limit), `E_RATE` (push rate, or no storage budget left for this client network today), `E_PUSH_OFF`, `E_NO_TOKENS`, `E_UNKNOWN_OP`.
 
 ## 14. Quotas and limits
 
@@ -380,7 +380,10 @@ Clients SHOULD reconnect with backoff (1 s doubling to 60 s, with jitter) after 
 |---|---|---|
 | frames per room, all sockets, both directions | token bucket, 100 per s, burst 300. Over: the sender is closed 4429 | `FRAMES_PER_SEC`, `FRAMES_BURST` |
 | bytes per room per UTC day | 1 GiB. Over: every socket closed 4429, new admissions closed 4429 until the next UTC day | `BYTES_PER_DAY` |
-| pushes per room | 6 per minute, 300 per 24 h | `PUSH_PER_MIN`, `PUSH_PER_DAY` |
+| pushes per room | 6 per minute, 300 per UTC day | `PUSH_PER_MIN`, `PUSH_PER_DAY` |
+| connects per client network | 60 per minute (before the room, answered 429), 5,000 per UTC day | `NET_CONNECTS_PER_DAY` |
+| messages per client network per UTC day | 1,000,000, charged in steps of 1,000, also when they arrive on a socket the relay already closed. Over: the socket is closed 4429, new connects get 429, and a closed socket that keeps sending restarts its room | `NET_FRAMES_PER_DAY` |
+| rows written per client network per UTC day | 5,000, for claims, verifiers, push tokens and pushes. Over: a claim is closed 4429, other writes answer `E_RATE`, `phoneRemove` always works | `NET_ROWS_PER_DAY` |
 | idle room lifetime | 30 days since the last admission or traffic (traffic recorded at most hourly), then all storage is deleted | `IDLE_DAYS` |
 | phone verifiers per room | 4 | no |
 | phone sockets per room | 8 | no |
@@ -391,6 +394,8 @@ Clients SHOULD reconnect with backoff (1 s doubling to 60 s, with jitter) after 
 | binary frame | phone 65535, bridge 65539 bytes | no |
 | reassembled message (end to end) | 8 MiB | no |
 | push ciphertext | 40 to 3072 b64url chars | no |
+
+A client network is one IPv4 address or one IPv6 /48. Its counters live in a separate Durable Object whose ID Cloudflare derives from the address. It stores the day and three numbers and deletes them after the day. A connected socket carries that ID, so its messages can be charged. They exist because every Cloudflare quota is shared by the whole account: without them one client could use it up for everyone. Workers requests are one such quota, and a refused connect still costs one, so the zone's rate limiting rule (15 requests per 10 s and address, it counts WebSocket upgrades too) belongs to this limit.
 
 The frame bucket and the unflushed part of the byte count live in memory and reset when the Durable Object is evicted. The byte count is written to storage every 1 MiB, so an eviction can forgive up to 1 MiB.
 
@@ -404,10 +409,10 @@ The frame bucket and the unflushed part of the byte count live in memory and res
 | Someone who photographs the QR before it is used | admit to the room during the pairing window, run a handshake, send a pairing payload | finish pairing: the Mac user types the code shown on the legitimate phone, a different handshake gives a different SAS | SAS on the Mac (v1 rule), one-time `s`, 5 min `exp`, `pairDone` closes other pairing sockets |
 | Prober guessing room ids | open sockets | learn whether a room exists | 256-bit room ids, uniform 404 and uniform 4401, dummy verification, no room id in URLs |
 | Malicious web page | nothing | open a socket from a browser | `Origin` refused with the uniform 404 |
-| Flooder with a valid key (or a buggy client) | burn its own room's quota | affect other rooms | per room frame bucket, daily byte quota, push limits |
-| Room creation spam | create many rooms (each claim writes a few rows) | read or join existing rooms | rooms without a phone die at `pairExp`. Not yet built: a per-IP rate limit on claims (section 16) |
+| Flooder with a valid key (or a buggy client) | burn its own room's quota and its network's daily budget | use up the shared quotas from one network | per room frame bucket, daily byte quota, push limits, daily budget per client network |
+| Room creation spam | create many rooms (each claim writes a few rows) | read or join existing rooms | rooms without a phone die at `pairExp`, and every claim is charged to the daily row budget of the client network (section 14). Many networks together can still use up the account's free quota |
 | Stolen phone (unlocked app data, no Face ID) | admission, push decryption, a Noise session (keychain items) | v1 auth needs the SE auth key (LAContext), approvals need Face ID | v1 SE rules unchanged, revoke with `pajama devices rm` (bridge sends `phoneRemove`) |
-| Stolen bridge disk | impersonate the bridge to its phones, send pushes to them | read past traffic (fresh ephemerals give forward secrecy for sessions whose ephemerals are gone) | `s_B` file 0600, rotate by re-pairing |
+| Stolen bridge disk | impersonate the bridge to its phones, send pushes to them | read past traffic (fresh ephemerals give forward secrecy for sessions whose ephemerals are gone) | `s_B` file 0600. Pairing again does not replace `s_B`: delete `~/.pajama/relay-static.key`, restart the bridge and pair every phone again |
 | Malicious bridge | push to its own room's phones within limits | reach other rooms or phones | pushes go only to the sender's room tokens |
 | Push worker compromise | read push tokens and ciphertexts in transit, send pushes with our APNs key | read push content | AEAD, secrets only in the push worker, no public route |
 | Apple or Google | see tokens, timing, ciphertext and the generic alert | read content | the visible alert is fixed, real text only after NSE decryption |
@@ -420,7 +425,6 @@ What v2 does not hide: who talks to the relay and when, how much, and how many p
 - **HTTPS side channels of v1** (upload, screenshot fetch, port preview) have no relay path. Options: a binary stream frame type (`0x02`, reserved) carried in Noise, or keep them direct-mode only.
 - **Live Activity** updates need a content state the system can read without an extension. Through the relay that would expose the counts to Apple and the relay.
 - **APNs from Workers:** APNs requires HTTP/2. Whether the Workers outbound `fetch` negotiates HTTP/2 with `api.push.apple.com` was not verified here. It needs one real push from a deployed push worker before launch, with a fallback plan if it fails.
-- **Claim rate limit per IP** (Workers rate limiting binding or a WAF rule) against room creation spam.
 - **Full-repaint terminal frames** at 20 fps make up most of the traffic and drive the daily byte quota. Diff frames would cut it.
 
 ## 17. Implementation notes

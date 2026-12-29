@@ -189,6 +189,14 @@ jobs:
           # Unsigned DMGs (-unsigned.dmg) get a checksum but never a cask: fill.sh only takes the signed names.
           sh packaging/package.sh --version "$VERSION"
           sh packaging/homebrew/fill.sh --version "$VERSION"
+      # scripts/sign-release.sh compares these with its own build, without touching the public download count.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: packages
+          path: |
+            dist/clusty-*.tar.gz
+            dist/clusty_*.deb
+          if-no-files-found: error
       - name: upload to the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

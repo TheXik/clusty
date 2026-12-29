@@ -51,7 +51,7 @@
   <div class="wrap">
     <div>
       <h1>Privacy policy</h1>
-      <p>What the Clusty beta stores, where, and for how long. Effective 5 December 2026.</p>
+      <p>What the Clusty beta stores, where, and for how long. Effective 29 December 2026.</p>
     </div>
   </div>
 </section>
@@ -63,10 +63,10 @@
 
       <h2 id="short">The short version</h2>
       <ul>
-        <li>There are no accounts, no payments and no analytics. This website sets no cookies and loads no trackers.</li>
+        <li>There are no accounts, no payments and no analytics of our own. This website sets no cookies and loads no trackers.</li>
         <li>What you see, type, say and approve is encrypted end to end between your phone and your computer. The relay cannot read it and does not store it.</li>
         <li>The hosted relay keeps only what it needs to route messages: key verifiers, push tokens and counters.</li>
-        <li>In Tailscale direct mode, or with a relay you run yourself, nothing from the app or the bridge reaches us.</li>
+        <li>In Tailscale direct mode, or with a relay you run yourself, nothing from the app or the bridge reaches us, unless you agree to send a problem report.</li>
       </ul>
 
       <h2 id="data">What the hosted relay stores</h2>
@@ -78,14 +78,21 @@
           <tr><td>While you pair: a one-time pairing verifier and its expiry time</td><td>To finish the pairing, then it is cleared</td></tr>
           <tr><td>When the room was created and last used, and how many bytes passed today</td><td>To expire idle rooms and keep usage limits fair</td></tr>
           <tr><td>Push tokens of your iPhone and Apple Watch, when notifications are on</td><td>To deliver notifications</td></tr>
-          <tr><td>The times of pushes sent in the last 24 hours</td><td>To limit how many pushes a room can send</td></tr>
+          <tr><td>The times of pushes sent in the last minute, and how many were sent today</td><td>To limit how many pushes a room can send</td></tr>
         </tbody>
       </table>
-      <p>The relay does not store message content, IP addresses or logs. Its Workers logs and log exports are turned off. Your devices' IP addresses pass through Cloudflare's network to deliver the traffic. Notifications reach Apple with the fixed text "New activity" and a sealed payload that only your phone can open.</p>
+      <p>So that one network cannot use up the free service for everyone, the relay also counts per network and day: connections, messages and stored changes. The counter is filed under an ID that Cloudflare makes from the IP address (for IPv6, from its first 48 bits) and is deleted after the day. While a device is connected, its connection carries that ID too.</p>
+      <p>The relay does not store message content, readable IP addresses or logs. Its Workers logs and log exports are turned off. Your devices' IP addresses pass through Cloudflare's network to deliver the traffic. Notifications reach Apple with the fixed text "New activity" and a sealed payload that only your phone can open.</p>
+
+      <h2 id="reports">Problem reports</h2>
+      <p>If setup fails, the coding agent that helps you can send us a problem report. Our setup guide tells it to show you the text first and to send nothing without your yes. A report holds the step that failed, the error, up to 3000 characters of log, what was already tried, the agent, your operating system, the Clusty version and, only if you want an answer, a contact you give. We add the country your connection comes from.</p>
+      <p>Our server removes passwords, keys, e-mail addresses, home folder names and IP addresses it recognises, but it cannot catch everything, so look at the text before you agree. The report then goes to our Slack workspace and our mailbox. The server itself keeps only a counter under a shortened hash of your IP address for about a day, to stop abuse.</p>
 
       <h2 id="processors">Who else handles data</h2>
       <ul>
-        <li><b>Cloudflare</b> runs the hosted relay and serves this website.</li>
+        <li><b>Cloudflare</b> runs the hosted relay and the server for problem reports, and serves this website.</li>
+        <li><b>Slack</b> and our e-mail provider, <b>Google</b>, receive the problem reports you agree to send.</li>
+        <li><b>Google ML Kit</b> reads the pairing QR code in the Android app. The picture and the code stay on your phone. ML Kit itself sends Google device and app information, an identifier for the installation, performance figures and error codes, which Google uses for diagnostics and usage analytics. See <a href="https://developers.google.com/ml-kit/android-data-disclosure" rel="noopener">Google's list</a>.</li>
         <li><b>Apple</b> delivers notifications through the Apple Push Notification service and distributes the iPhone beta through TestFlight, under Apple's own privacy policy.</li>
         <li><b>GitHub</b> hosts the source code and the downloads, including the bridge, the Android APK and the Mac app, under GitHub's own privacy statement.</li>
         <li><b>AI providers you choose.</b> The agents you run, such as Claude Code, Codex and Gemini CLI, talk to Anthropic, OpenAI or Google with your own accounts and keys, straight from your computer. The optional voice assistant uses your own OpenAI key stored on your computer. That traffic does not go through us.</li>
@@ -96,7 +103,9 @@
         <li>A room that sees no activity for 30 days is deleted with everything in it.</li>
         <li>Removing a device with <code>clusty devices rm</code> deletes its room on the relay. <code>clusty kill</code> does the same for every device. If the relay cannot be reached at that moment, the room goes after 30 idle days.</li>
         <li>A pairing that is never finished is deleted when its QR code expires.</li>
-        <li>Push send times are deleted after 24 hours. Push tokens that Apple reports as no longer valid are deleted right away.</li>
+        <li>The push counter starts again every day and is overwritten by the next push. Push tokens that Apple reports as no longer valid are deleted right away.</li>
+        <li>The counter per network is deleted within a day after the day it counts.</li>
+        <li>Problem reports stay in our Slack workspace and mailbox until the problem is solved, or until you ask us to delete them. Give us the report id you got.</li>
         <li>Emails you send us stay in our mailbox until you ask us to delete them or they are no longer needed to help you.</li>
       </ul>
 
@@ -104,7 +113,7 @@
       <p>You can ask for access to your data, a copy, correction or deletion, and you can object to how it is used. Because there are no accounts, the quickest way to delete relay data is to remove your devices with <code>clusty devices rm</code> or <code>clusty kill</code>. For anything else write to <a href="mailto:clusty@lukashellesch.com">clusty@lukashellesch.com</a>. You can also complain to the data protection authority where you live or work.</p>
 
       <h2 id="changes">Changes</h2>
-      <p>Changes are posted on this page with a new date. This version is effective from 5 December 2026.</p>
+      <p>Changes are posted on this page with a new date. This version is effective from 29 December 2026. It adds problem reports, the daily counter per network and Google ML Kit.</p>
     </article>
   </div>
 </div>

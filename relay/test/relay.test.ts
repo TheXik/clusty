@@ -1,11 +1,12 @@
 // Relay worker + RoomDO: uniform errors, admission, routing, control ops, quotas, push rate limits,
 // token pruning, revocation, room deletion and the alarm reaper.
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { env, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   CLOSE, fromB64, generateKeyPair, randomBytes, roomKeys, toB64url, toHex, u32be, type AdmitKey,
 } from "../client/src/index.ts";
 import { BASE, admit, claimOf, claimedRoom, connectReq, fixture, open, pushCalls, relayFetch, resetPushCalls, roomStub, type Sock } from "./helpers.ts";
+import { ConnectLimiter, limiterKey } from "../src/relay/limiter.ts";
 
 const APNS = "ab".repeat(32);
 const ct = (n = 80) => toB64url(randomBytes(n));
@@ -207,17 +208,16 @@ describe("routing", () => {
 });
 
 describe("limiter key", () => {
-  it("groups IPv6 by /64 and keeps IPv4 as is", async () => {
-    const { limiterKey } = await import("../src/relay/limiter.ts");
+  it("groups IPv6 by /48 and keeps IPv4 as is", () => {
     expect(limiterKey("198.51.100.7")).toBe("198.51.100.7");
-    expect(limiterKey("2001:db8:1:2:aaaa::1")).toBe(limiterKey("2001:db8:1:2:ffff:1:2:3"));
-    expect(limiterKey("2001:db8:1:2::1")).not.toBe(limiterKey("2001:db8:1:3::1"));
-    expect(limiterKey("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(limiterKey("2001:db8:1:2:aaaa::1")).toBe(limiterKey("2001:db8:1:ff:ffff:1:2:3"));
+    expect(limiterKey("2001:db8:1:2::1")).not.toBe(limiterKey("2001:db8:2:2::1"));
+    expect(limiterKey("2001:db8::1")).toBe("2001:db8:0::/48");
   });
 });
 
 describe("quotas", () => {
-  it("limits new connections per client IP before any room is touched (WebSocket upgrades escape zone rate limits)", async () => {
+  it("limits new connections per client IP before any room is touched", async () => {
     const ip = `198.51.100.${Math.floor(Math.random() * 200) + 1}`;
     const codes: number[] = [];
     for (let i = 0; i < 64; i++) {
@@ -254,6 +254,182 @@ describe("quotas", () => {
     expect((await bridge.closed()).code).toBe(CLOSE.QUOTA);
     const b2 = await admit(f.room, "bridge", f.bridgeKey);
     expect((await b2.closed()).code).toBe(CLOSE.QUOTA);
+  });
+});
+
+describe("daily budget per client network", () => {
+  const net = (ip: string) => {
+    const ns = (env as unknown as { LIMITER: DurableObjectNamespace }).LIMITER;
+    return ns.get(ns.idFromName(limiterKey(ip)));
+  };
+  const setUsed = (ip: string, u: Record<string, number>) => runInDurableObject(net(ip), (o) => {
+    (o as unknown as { used: unknown }).used = { day: Math.floor(Date.now() / 86_400_000), connects: 0, frames: 0, rows: 0, ...u };
+  });
+  const usedOf = (ip: string) => runInDurableObject(net(ip), (_o, st: DurableObjectState) => st.storage.kv.get("used") as Record<string, number>);
+  /** A claimed room whose bridge (and optional paired phone) connect from `ip`. */
+  const paired = async (ip: string) => {
+    const f = fixture();
+    const h = { "cf-connecting-ip": ip };
+    const bridge = await admit(f.room, "bridge", f.bridgeKey, claimOf(f), h);
+    await bridge.text("ready");
+    const phone = await admit(f.room, "phone", f.pairKey, undefined, h);
+    const ch = Number((await phone.text("ready")).ch);
+    const key = roomKeys(randomBytes(32), f.room).phoneAdmit;
+    bridge.send({ t: "pairDone", id: "d", ch, verifier: toB64url(key.publicKey) });
+    await bridge.text("ok");
+    return { f, h, bridge, phone, key };
+  };
+
+  it("out of rows: no new rooms and no token writes from there, rooms keep working, other networks do too", async () => {
+    const ip = "192.0.2.10";
+    const { h, bridge, phone, key } = await paired(ip);
+    phone.send({ t: "pushToken", id: "1", platform: "apns", env: "sandbox", token: APNS });
+    expect(await phone.text("ok")).toMatchObject({ id: "1" });
+    expect((await usedOf(ip)).rows).toBeGreaterThan(0);
+    await setUsed(ip, { rows: 5000 });
+
+    const g = fixture();
+    const refused = await admit(g.room, "bridge", g.bridgeKey, claimOf(g), h);
+    expect((await refused.closed()).code).toBe(CLOSE.QUOTA);
+    phone.send({ t: "pushToken", id: "2", platform: "apns", env: "sandbox", token: "cd".repeat(32) });
+    expect(await phone.text("err")).toEqual({ t: "err", id: "2", code: "E_RATE" });
+    bridge.send({ t: "phoneAdd", id: "3", verifier: toB64url(randomBytes(32)) });
+    expect(await bridge.text("err")).toEqual({ t: "err", id: "3", code: "E_RATE" });
+    // The same token again is no write, so it is fine. Revoking a phone is never refused.
+    phone.send({ t: "pushToken", id: "4", platform: "apns", env: "sandbox", token: APNS });
+    expect(await phone.text("ok")).toMatchObject({ id: "4" });
+    phone.send(new Uint8Array([7]));
+    expect((await bridge.bin()).at(-1)).toBe(7);
+    bridge.send({ t: "phoneRemove", id: "5", verifier: toB64url(key.publicKey) });
+    expect(await bridge.text("ok")).toMatchObject({ id: "5" });
+    expect((await phone.closed()).code).toBe(CLOSE.REVOKED);
+
+    const other = await admit(g.room, "bridge", g.bridgeKey, claimOf(g), { "cf-connecting-ip": "192.0.2.11" });
+    expect((await other.text("ready")).role).toBe("bridge");
+  });
+
+  it("a flood of token changes stops at the row budget and asks the limiter once more, not per message", async () => {
+    const ip = "192.0.2.20";
+    const { phone } = await paired(ip);
+    await setUsed(ip, { rows: 5000 - 40 });
+    let asked = 0;
+    const proto = ConnectLimiter.prototype;
+    const real = proto.spend;
+    proto.spend = function (...a) { asked++; return real.apply(this, a); };
+    for (let i = 0; i < 150; i++) phone.send({ t: "pushToken", id: `k${i}`, platform: "apns", env: "sandbox", token: i.toString(16).padStart(64, "0") });
+    await phone.until(() => (phone.items.filter((x) => x.kind === "text" && (x.v.t === "ok" || x.v.t === "err")).length >= 150 ? true : undefined), "150 answers", 15_000).finally(() => { proto.spend = real; });
+    expect(phone.items.filter((x) => x.kind === "text" && x.v.t === "ok").length).toBe(10);
+    expect(asked).toBe(11);
+  });
+
+  it("messages are charged every 1000 and when a socket closes, and out of messages means no new connects", async () => {
+    const ip = "192.0.2.30";
+    const { h, bridge, phone } = await paired(ip);
+    for (let i = 0; i < 150; i++) phone.send(new Uint8Array([1]));
+    await bridge.until(() => (bridge.items.filter((x) => x.kind === "bin").length >= 150 ? true : undefined), "150 frames");
+    phone.ws.close(1000, "bye");
+    await phone.until(() => undefined, "charge", 300).catch(() => {});
+    expect((await usedOf(ip)).frames).toBe(150);
+
+    await setUsed(ip, { frames: 1_000_000 });
+    const res = await relayFetch(connectReq(toHexRoom(), "bridge", h));
+    expect(res.status).toBe(429);
+    const other = await relayFetch(connectReq(toHexRoom(), "bridge", { "cf-connecting-ip": "192.0.2.31" }));
+    expect(other.status).toBe(101);
+    other.webSocket?.accept();
+    other.webSocket?.close();
+  });
+
+  it("a socket that ignores the close is charged, and cut once its network is out of budget", async () => {
+    const ip = "192.0.2.50";
+    const { h, bridge, f } = await paired(ip);
+    // Never admitted: the relay closes it, it keeps sending. Called directly, a test client would hang up.
+    await setUsed(ip, { frames: 1_000_000 - 1500 });
+    const res = await relayFetch(connectReq(f.roomHex, "phone", h));
+    res.webSocket!.accept();
+    let restarts = 0;
+    await runInDurableObject(roomStub(f.roomHex), async (o, st: DurableObjectState) => {
+      const room = o as unknown as { webSocketMessage(ws: WebSocket, m: string): Promise<void>; ctx: { abort(why?: string): void } };
+      const ws = st.getWebSockets("phone").find((w) => (w.deserializeAttachment() as { st: number }).st === 0)!;
+      const real = room.ctx.abort;
+      Object.defineProperty(room.ctx, "abort", { value: () => { restarts++; }, configurable: true });
+      await room.webSocketMessage(ws, "x");
+      expect((ws.deserializeAttachment() as { st: number }).st).toBe(2);
+      for (let i = 0; i < 1000; i++) await room.webSocketMessage(ws, "x");
+      expect(restarts).toBe(0); // within budget: other sockets of the room are left alone
+      for (let i = 0; i < 2000; i++) await room.webSocketMessage(ws, "x");
+      expect(restarts).toBe(1);
+      Object.defineProperty(room.ctx, "abort", { value: real, configurable: true });
+    });
+    expect((await usedOf(ip)).frames).toBeGreaterThanOrEqual(1_000_000);
+    bridge.ws.close(1000, "bye");
+  });
+
+  it("a refused network is remembered: no further limiter requests, with an honest retry-after", async () => {
+    const ip = "192.0.2.60";
+    await setUsed(ip, { connects: 5000 });
+    let asked = 0;
+    const proto = ConnectLimiter.prototype;
+    const real = proto.hit;
+    proto.hit = function (...a) { asked++; return real.apply(this, a); };
+    try {
+      for (let i = 0; i < 20; i++) {
+        const res = await relayFetch(connectReq(toHexRoom(), "bridge", { "cf-connecting-ip": ip }));
+        expect(res.status).toBe(429);
+        const left = 86_400 - Math.floor(Date.now() / 1000) % 86_400;
+        expect(Math.abs(Number(res.headers.get("retry-after")) - left)).toBeLessThan(5);
+      }
+    } finally { proto.hit = real; }
+    expect(asked).toBe(1);
+  });
+
+  it("one failed limiter request refuses one write, not the rest of the day", async () => {
+    const ip = "192.0.2.70";
+    const { phone } = await paired(ip);
+    const proto = ConnectLimiter.prototype;
+    const real = proto.spend;
+    proto.spend = async () => { throw new Error("overloaded"); };
+    try {
+      phone.send({ t: "pushToken", id: "1", platform: "apns", env: "sandbox", token: APNS });
+      expect(await phone.text("err")).toEqual({ t: "err", id: "1", code: "E_RATE" });
+    } finally { proto.spend = real; }
+    phone.send({ t: "pushToken", id: "2", platform: "apns", env: "sandbox", token: APNS });
+    expect(await phone.text("ok")).toMatchObject({ id: "2" });
+  });
+
+  it("starts fresh the next day and leaves nothing behind", async () => {
+    const ip = "192.0.2.40";
+    await runInDurableObject(net(ip), async (o, st: DurableObjectState) => {
+      const l = o as unknown as { spend(k: string, n: number, now: number): Promise<boolean>; hit(now: number): Promise<number>; alarm(): Promise<void>; used: unknown };
+      const now = Date.now();
+      const day = 86_400_000;
+      expect(await l.spend("rows", 5000, now)).toBe(true);
+      expect(await l.spend("rows", 1, now)).toBe(false);
+      expect(await st.storage.getAlarm()).toBe((Math.floor(now / day) + 1) * day);
+      expect(await l.spend("rows", 1, now + day)).toBe(true);
+      // The alarm of the next day finds only yesterday's numbers and deletes them.
+      st.storage.kv.put("used", { day: Math.floor(now / day) - 1, connects: 20, frames: 5, rows: 5 });
+      l.used = undefined;
+      await l.alarm();
+      expect(st.storage.kv.get("used")).toBeUndefined();
+    });
+  });
+
+  it("activity is written at most hourly, also when the room wakes from hibernation", async () => {
+    const { f, bridge } = await claimedRoom();
+    const lastActive = () => runInDurableObject(roomStub(f.roomHex), (_o, st: DurableObjectState) => Number(st.storage.sql.exec("SELECT last_active FROM meta").one().last_active));
+    const at = await lastActive();
+    await runInDurableObject(roomStub(f.roomHex), (o) => { (o as unknown as { lastTouch: number }).lastTouch = 0; });
+    bridge.send({ t: "ping", id: "x" });
+    await bridge.text("pong");
+    expect(await lastActive()).toBe(at);
+    await runInDurableObject(roomStub(f.roomHex), (o, st: DurableObjectState) => {
+      (o as unknown as { lastTouch: number }).lastTouch = 0;
+      st.storage.sql.exec("UPDATE meta SET last_active = last_active - 7200000");
+    });
+    bridge.send({ t: "ping", id: "y" });
+    await bridge.text("pong");
+    expect(await lastActive()).toBeGreaterThanOrEqual(at);
   });
 });
 
@@ -311,7 +487,7 @@ describe("push", () => {
     await phone.text("ok");
     await runInDurableObject(roomStub(f.roomHex), (_o, state: DurableObjectState) => {
       const old = Date.now() - 3_600_000;
-      for (let i = 0; i < 299; i++) state.storage.sql.exec("INSERT INTO push_log (ts) VALUES (?)", old);
+      state.storage.kv.put("push", { recent: [old], day: Math.floor(Date.now() / 86_400_000), n: 299 });
     });
     bridge.send({ t: "push", id: "last", ct: ct() });
     expect((await bridge.text("pushResult")).sent).toBe(1);

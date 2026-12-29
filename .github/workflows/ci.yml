@@ -61,6 +61,8 @@ jobs:
       - run: npm ci --prefix agent
       - run: npm run typecheck --prefix agent
       - run: npm test --prefix agent
+      - name: report worker
+        run: node --test report-worker/report.test.mjs
 
   relay:
     name: relay and relay/client (${{ matrix.os }})
@@ -158,3 +160,4 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: bash scripts/test-install.sh
+      - run: bash scripts/test-compare-release.sh

@@ -1,31 +1,38 @@
 // Clusty problem reports: POST https://report.clusty.lukashellesch.com/v1/report with JSON.
 // Sent by a coding agent (Claude Code, Codex, ...) that is setting Clusty up for its user and hit a
 // problem, after the user said yes. Posts to Slack #clusty and e-mails the maintainer.
-// Abuse limits: 5 reports per IP per hour (IPv6 per /64), 200 per day in total, 8 KB body, secrets scrubbed.
+// Abuse limits: 10 reports per day per network (IPv4 address, IPv6 /48), 200 per day in total, 8 KB body,
+// secrets and personal details scrubbed (scrub.mjs). A firewall rule lets only POST /v1/report through.
 import { EmailMessage } from 'cloudflare:email';
+import { scrub } from './scrub.mjs';
 
 const FIELDS = { agent: 60, os: 80, clusty: 40, step: 120, error: 1500, log: 3000, tried: 800, contact: 120 };
-const SECRET = [
-  /\b(sk-[A-Za-z0-9_-]{16,}|sk-ant-[A-Za-z0-9_-]{16,}|xox[abprs]-[A-Za-z0-9-]{10,}|gh[pousr]_[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,})\b/g,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
-  /\b[A-Fa-f0-9]{40,}\b/g,
-  /\b[A-Za-z0-9+/_-]{48,}={0,2}/g,
-  /(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S+/gi,
-];
-const scrub = (s) => SECRET.reduce((t, re) => t.replace(re, '[redacted]'), s);
 // Slack treats <...> as links and mentions (<!channel>, <https://x|label>): escape so report text stays plain text.
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const clean = (v, n) => esc(scrub(String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')).slice(0, n));
+const clean = (v, n, k) => esc(scrub(String(v ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ''), { contact: k === 'contact' }).slice(0, n));
 
 const json = (o, status = 200) => new Response(JSON.stringify(o), {
   status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store', },
 });
 
-// Reads first and writes only while under the limit, so a flood cannot burn the free KV writes.
-async function count(env, key, ttl, max) {
-  const n = Number((await env.KV.get(key)) ?? 0) + 1;
-  if (n <= max) await env.KV.put(key, String(n), { expirationTtl: ttl });
-  return n;
+// Counts one report, or says no. The day's total is read first and a refused report writes nothing, so reports
+// write about 2 x DAILY keys of the 1,000 free KV writes a day. KV has no transactions: reports in the same
+// moment can slip past a limit, the firewall's rate limit keeps that small. A failing KV means no.
+async function admit(env, ip, day) {
+  const total = `day:${day}`;
+  const net = `net:${await hash(network(ip))}:${day}`;
+  try {
+    const [all, mine] = await Promise.all([env.KV.get(total), env.KV.get(net)]);
+    if (Number(all ?? 0) >= DAILY) return 'daily limit reached';
+    if (Number(mine ?? 0) >= PER_NETWORK) return 'rate limited, try again tomorrow';
+    // Every report writes this key and KV takes one write a second per key, so try twice. Never go on uncounted.
+    await env.KV.put(total, String(Number(all ?? 0) + 1), { expirationTtl: 90000 }).catch(async () => {
+      await new Promise((r) => setTimeout(r, 1100));
+      await env.KV.put(total, String(Number((await env.KV.get(total)) ?? 0) + 1), { expirationTtl: 90000 });
+    });
+    await env.KV.put(net, String(Number(mine ?? 0) + 1), { expirationTtl: 90000 });
+  } catch (e) { console.log('kv failed', String(e).slice(0, 200)); return 'cannot take reports right now'; }
+  return null;
 }
 
 export default {
@@ -38,14 +45,12 @@ export default {
     if (len > 8192) return json({ error: 'too large, max 8 KB' }, 413);
     let body;
     try { body = JSON.parse((await req.text()).slice(0, 8192)); } catch { return json({ error: 'send JSON' }, 400); }
-    const r = Object.fromEntries(Object.entries(FIELDS).map(([k, n]) => [k, clean(body?.[k], n)]));
+    const r = Object.fromEntries(Object.entries(FIELDS).map(([k, n]) => [k, clean(body?.[k], n, k)]));
     if (!r.error) return json({ error: 'need "error" (the exact error text), "step" is recommended' }, 400);
 
     const ip = req.headers.get('cf-connecting-ip') ?? 'unknown';
-    const hour = new Date().toISOString().slice(0, 13);
-    const ipKey = `ip:${await hash(ipBucket(ip))}:${hour}`;
-    if ((await count(env, ipKey, 3700, 5)) > 5) return json({ error: 'rate limited, try again in an hour' }, 429);
-    if ((await count(env, `day:${hour.slice(0, 10)}`, 90000, DAILY)) > DAILY) return json({ error: 'daily limit reached, please open an issue at https://github.com/TheXik/clusty/issues' }, 429);
+    const no = await admit(env, ip, new Date().toISOString().slice(0, 10));
+    if (no) return json({ error: `${no}, please open an issue at https://github.com/TheXik/clusty/issues` }, 429);
 
     const id = crypto.randomUUID().slice(0, 8);
     const country = req.cf?.country ?? '?';
@@ -84,15 +89,16 @@ export default {
 };
 
 const DAILY = 200;
+const PER_NETWORK = 10;
 
-// One IPv6 host usually owns a whole /64, so it counts as one sender. IPv4 stays per address.
-function ipBucket(ip) {
+// One IPv6 customer can own a whole /48, so it counts as one sender. IPv4 stays per address.
+function network(ip) {
   if (!ip.includes(':')) return ip;
   const [head, tail = ''] = ip.toLowerCase().split('::');
   const h = head ? head.split(':') : [];
   const t = tail ? tail.split(':') : [];
   const full = [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t];
-  return `${full.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`;
+  return `${full.slice(0, 3).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/48`;
 }
 
 async function hash(s) {

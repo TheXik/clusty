@@ -5,13 +5,21 @@
 import { appendFileSync, chmodSync, mkdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { sanitizeLabel } from './sanitize.ts';
+import { redactSecrets, sanitizeLabel } from './sanitize.ts';
 
 export type AuditEvent = { ev: string } & Record<string, unknown>;
 export type AuditLog = (event: AuditEvent) => void;
 
-/** Fields that hold free text the user dictated or the model wrote. */
-const FREE_TEXT = new Set(['text', 'prompt', 'utterance', 'summary']);
+/**
+ * The only string fields logged readable, and only while they look like what they should be: the model can
+ * put a sentence anywhere. Every other string is logged as its length, so a new tool argument that holds
+ * free text is safe by default.
+ */
+const READABLE: [name: RegExp, value: RegExp][] = [
+  [/^(id|[a-z]+Id|key|kind|color)$/, /^[\w.:#+-]{1,64}$/],
+  [/^cwd$/, /^[/~]/],
+];
+const readable = (k: string, v: string): boolean => READABLE.some(([name, value]) => name.test(k) && value.test(v));
 
 export function defaultAuditPath(): string {
   const home = process.env.PAJAMA_HOME || path.join(os.homedir(), '.pajama');
@@ -23,13 +31,12 @@ export function fingerprint(text: string): { chars: number } {
   return { chars: text.length };
 }
 
-/** Redacts tool arguments for the log: ids, names and paths stay, free text becomes a fingerprint. */
+/** Redacts tool arguments for the log: the READABLE fields stay, every other string becomes its length. */
 export function redactArgs(args: Record<string, unknown> | undefined): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(args ?? {})) {
     if (v === undefined) continue;
-    if (FREE_TEXT.has(k)) out[k] = fingerprint(String(v));
-    else if (typeof v === 'string') out[k] = sanitizeLabel(v, 200);
+    if (typeof v === 'string') out[k] = readable(k, v) ? redactSecrets(sanitizeLabel(v, 200)) : fingerprint(v);
     else if (typeof v === 'number' || typeof v === 'boolean' || v === null) out[k] = v;
     else out[k] = '[object]';
   }

@@ -311,6 +311,9 @@ export class BridgeServer {
   private machineId = "";
   /** Direct mode's TLS material, null while Tailscale is unavailable (relay only). */
   private tls: { key: string; cert: string; fp: string } | null = null;
+  private directRetry: NodeJS.Timeout | null = null;
+  private directRetryMs = 30_000;
+  private stopped = false;
   /** Relay mode (docs/relay-protocol.md), null when config.json turns it off (`relay: {enabled: false}`). */
   relay: RelayHub | null = null;
   /** The relay pairing this server holds a room for, until it is spent, refused or expired. */
@@ -393,42 +396,7 @@ export class BridgeServer {
   }
 
   async start(): Promise<void> {
-    // Direct mode needs Tailscale. With the relay on (the default), a missing Tailscale only turns direct mode off.
-    let self: Awaited<ReturnType<typeof tailscaleSelf>> | null = null;
-    try {
-      self = await tailscaleSelf(this.cfg.tailscaleBin);
-      const owner = this.cfg.owner || self.loginName;
-      if (!isFullLogin(owner)) throw new Error("cannot determine the Tailscale owner login (set owner to user@domain in ~/.pajama/config.json)");
-      this.whois.setOwner(owner);
-    } catch (e) {
-      if (!this.cfg.relay) throw e;
-      self = null;
-      // No Tailscale at all is the normal case for most users: one plain line. An installed but broken
-      // Tailscale keeps its reason, its owner wants to know why direct mode is off.
-      if (fs.existsSync(this.cfg.tailscaleBin)) log.warn("direct mode off (Tailscale unavailable), relay only", { err: String((e as Error)?.message ?? e).slice(0, 160) });
-      else log.info("phones connect through the relay");
-    }
-    let tls: ReturnType<typeof ensureCert> | null = null;
-    if (self) {
-      try {
-        tls = ensureCert(self.dnsName, self.ip);
-      } catch (e) {
-        // A missing openssl or a broken certificate turns direct mode off, never the relay with it.
-        if (!this.cfg.relay) throw e;
-        log.warn("direct mode off (no TLS certificate), relay only", { err: String((e as Error)?.message ?? e).slice(0, 200) });
-      }
-    }
-    if (self && tls) {
-      this.ip = self.ip;
-      this.dnsName = self.dnsName;
-      this.fp = tls.fp;
-      this.tls = tls;
-      // A preview cookie works only while its device is paired and only from that device's node.
-      this.preview = new PreviewManager(this.ip, this.whois, (deviceId, peer) => {
-        const d = this.devices.get(deviceId);
-        return !!d?.nodeId && d.nodeId === peer.nodeId;
-      });
-    }
+    await this.prepareDirect();
     // hello.machine.id is fixed once (machine-id file): the cert's id on a box that has one, so direct
     // phones keep theirs, else hex(rs)[0..16], the relay phone's own fallback. Never changes with the transport.
     try {
@@ -484,8 +452,80 @@ export class BridgeServer {
         w.ping();
       }
     }, 30_000);
-    if (this.tls) log.info("bridge listening", { url: `wss://${this.dnsName}:${this.cfg.port}/v1`, ip: this.ip, fp: this.fp });
+    if (this.tls) this.logListening();
+    // Tailscale often comes up after the bridge (login, sleep, VPN switch): keep looking, or phones paired
+    // over Tailscale stay locked out until someone restarts Clusty.
+    else if (fs.existsSync(this.cfg.tailscaleBin)) this.scheduleDirectRetry();
     if (this.cfg.relay) this.startRelay();
+  }
+
+  /** Reads the Tailscale identity and certificate for direct mode. A retry stays silent while Tailscale is still down. */
+  private async prepareDirect(retry = false): Promise<void> {
+    // Direct mode needs Tailscale. With the relay on (the default), a missing Tailscale only turns direct mode off.
+    let self: Awaited<ReturnType<typeof tailscaleSelf>>;
+    try {
+      self = await tailscaleSelf(this.cfg.tailscaleBin);
+      const owner = this.cfg.owner || self.loginName;
+      if (!isFullLogin(owner)) throw new Error("cannot determine the Tailscale owner login (set owner to user@domain in ~/.pajama/config.json)");
+      this.whois.setOwner(owner);
+    } catch (e) {
+      if (!this.cfg.relay) throw e;
+      if (retry) return;
+      // No Tailscale at all is the normal case for most users: one plain line. An installed but broken
+      // Tailscale keeps its reason, its owner wants to know why direct mode is off.
+      if (fs.existsSync(this.cfg.tailscaleBin)) log.warn("direct mode off (Tailscale unavailable), relay only", { err: String((e as Error)?.message ?? e).slice(0, 160) });
+      else log.info("phones connect through the relay");
+      return;
+    }
+    let tls: ReturnType<typeof ensureCert>;
+    try {
+      tls = ensureCert(self.dnsName, self.ip);
+    } catch (e) {
+      // A missing openssl or a broken certificate turns direct mode off, never the relay with it.
+      if (!this.cfg.relay) throw e;
+      if (!retry) log.warn("direct mode off (no TLS certificate), relay only", { err: String((e as Error)?.message ?? e).slice(0, 200) });
+      return;
+    }
+    this.ip = self.ip;
+    this.dnsName = self.dnsName;
+    this.fp = tls.fp;
+    this.tls = tls;
+    // A preview cookie works only while its device is paired and only from that device's node.
+    this.preview = new PreviewManager(this.ip, this.whois, (deviceId, peer) => {
+      const d = this.devices.get(deviceId);
+      return !!d?.nodeId && d.nodeId === peer.nodeId;
+    });
+  }
+
+  private scheduleDirectRetry(): void {
+    this.directRetry = setTimeout(() => { void this.retryDirect(); }, this.directRetryMs);
+    this.directRetry.unref();
+  }
+
+  private async retryDirect(): Promise<void> {
+    await this.prepareDirect(true);
+    if (this.stopped) return;
+    if (this.tls) {
+      try {
+        await this.listenDirect(this.tls);
+        if (this.stopped) { this.https?.close(); return; }
+        this.directRetry = null;
+        this.logListening();
+        return;
+      } catch (e) {
+        log.warn("direct mode still off (cannot listen)", { err: String((e as Error)?.message ?? e).slice(0, 160) });
+        this.preview?.stop();
+        this.preview = null;
+        this.https = null;
+        this.tls = null;
+        this.fp = "";
+      }
+    }
+    if (!this.stopped) this.scheduleDirectRetry();
+  }
+
+  private logListening(): void {
+    log.info("bridge listening", { url: `wss://${this.dnsName}:${this.cfg.port}/v1`, ip: this.ip, fp: this.fp });
   }
 
   /** Direct mode: WSS + HTTPS on the Tailscale IP only. */
@@ -512,6 +552,8 @@ export class BridgeServer {
   }
 
   async stop(): Promise<void> {
+    this.stopped = true;
+    if (this.directRetry) clearTimeout(this.directRetry);
     fs.unwatchFile(paths.devices);
     fs.unwatchFile(paths.pairing);
     this.usage.stop();

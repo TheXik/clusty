@@ -66,12 +66,12 @@
       <ul>
         <li><b>Your terminal content</b> from the relay, the network and anyone between your phone and your computer.</li>
         <li><b>Control of your terminals.</b> Only phones you paired can see or type into them.</li>
-        <li><b>Risky actions.</b> They need a fresh Face ID check on your iPhone, or your fingerprint or face unlock on Android, signed by a key that never leaves the phone.</li>
+        <li><b>Risky actions.</b> They need a fresh Face ID check on your iPhone, or your fingerprint, face or (from Android 11) screen lock PIN on Android, signed by a key that never leaves the phone.</li>
       </ul>
 
       <h2 id="pairing">Pairing and keys</h2>
       <p>When you pair, the iPhone creates three separate keys in its Secure Enclave: one to sign in, one for approvals that need Face ID, and one for answers that come from your watch. The private halves cannot be copied off the phone.</p>
-      <p>On Android the keys live in the Android Keystore, in StrongBox when the phone has it, and approvals go through the system fingerprint or face prompt. Android has no watch app, so its third key never signs anything.</p>
+      <p>On Android the keys live in the Android Keystore, in StrongBox when the phone has it, and approvals go through the system prompt for your fingerprint, face or, from Android 11, the screen lock PIN. So on Android, treat that PIN like a key to your computer. Android has no watch app, so its third key never signs anything.</p>
       <p>The QR code from <code>clusty pair</code> holds a one-time secret and the bridge's public key, or in Tailscale direct mode the fingerprint of the bridge's certificate. The phone then shows a 6-digit code that you type on the computer. Both sides derive that code from the keys and the secret, so if anyone changed a key on the way, the codes would not match and pairing stops.</p>
       <p>Every later connection proves itself with a fresh signature. The bridge refuses anything that is not signed by a paired device, and devices that stay away for 30 days expire.</p>
 
@@ -107,7 +107,7 @@
         <li><b>What you approve.</b> Clusty shows you the action and asks for Face ID. It cannot tell whether an agent's plan is a good idea.</li>
         <li><b>Programs inside tmux.</b> On Linux, any program in a tmux pane can control the whole tmux server. That is how tmux works, so treat every pane as trusted as your own shell.</li>
         <li><b>Lying tab titles.</b> Programs can rename their tab. The app shows titles but never makes a security decision from them.</li>
-        <li><b>A phone that is unlocked in someone else's hands.</b> Anything that does not need Face ID can be done from it until you remove it.</li>
+        <li><b>A phone that is unlocked in someone else's hands.</b> Anything that does not need Face ID can be done from it until you remove it. On Android 11 and later, somebody who also knows the screen lock PIN can approve risky actions.</li>
       </ul>
 
       <h2 id="lost">A lost phone</h2>

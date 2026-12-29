@@ -59,8 +59,10 @@ fi
 if [[ $MODE == release ]]; then
   # Release staging lives in dist/, never in ~/Applications.
   STAGE_ROOT="$REPO/dist/.build/mac-$ARCH"
-  swift build -c release --product PajamaBridge --arch "$ARCH"
+  # CLUSTY_RELEASE leaves the test stand-in (PAJAMA_BRIDGE_COMMAND) out of the shipped app.
+  swift build -c release --product PajamaBridge --arch "$ARCH" -Xswiftc -DCLUSTY_RELEASE
   BIN_DIR="$(swift build -c release --arch "$ARCH" --show-bin-path)"
+  ! grep -q PAJAMA_BRIDGE_COMMAND "$BIN_DIR/PajamaBridge" || { echo "the release build still has the test stand-in" >&2; exit 1; }
 else
   STAGE_ROOT="$DIR/.build"
   swift build -c release --product PajamaBridge

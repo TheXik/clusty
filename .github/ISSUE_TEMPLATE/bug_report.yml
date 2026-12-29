@@ -45,7 +45,7 @@ body:
     attributes:
       label: Versions
       description: Output of `clusty --version`, plus the app version if an app is involved.
-      placeholder: clusty 0.1.8, iPhone app 0.1.1
+      placeholder: clusty 0.1.9, iPhone app 0.1.1
     validations:
       required: true
   - type: input

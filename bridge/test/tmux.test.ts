@@ -69,6 +69,28 @@ test("tmux backend on a private socket: tree, groups, tabs, exact bytes, screen,
   assert.equal(ps[1], jobPid, "jobPid leads the foreground group");
   assert.equal(ps[2], jobPid);
 
+  // A folder name is never expanded: "#(cmd)" in it does not run, and the tab opens in that folder.
+  const ran = path.join(dir, "ran");
+  const hostile = path.join(dir, `C#x${`#(touch ran)`.repeat(12)}`);
+  fs.mkdirSync(hostile);
+  const odd = await b.createTab({ groupId: g.groupId, cwd: hostile });
+  const oddCwd = await until(async () => (await b.sessionVars(odd.sessionId, ["path"]))[0], "cwd of the odd folder");
+  assert.equal(fs.realpathSync(String(oddCwd)), hostile);
+  // "#[" is not doubled by tmux, and a ";" at the end would end its command.
+  for (const name of ["a#[b", "a##[b", "x##y", "semi;", "semi\\;", "#[#(touch ran)", "##{pid}"]) {
+    const folder = path.join(dir, name);
+    fs.mkdirSync(folder);
+    const t = await b.createTab({ groupId: g.groupId, cwd: folder });
+    const at = await until(async () => (await b.sessionVars(t.sessionId, ["path"]))[0], `cwd of ${name}`);
+    assert.equal(fs.realpathSync(String(at)), folder);
+    await b.closeTab(t.tabId);
+  }
+  await b.renameGroup(g.groupId, "g;");
+  assert.equal(b.findGroup(g.groupId)?.name, "g;");
+  await sleep(500); // tmux runs #() jobs in the background
+  assert.deepEqual([ran, path.join(hostile, "ran"), path.join(os.homedir(), "ran"), path.resolve("ran")].filter((f) => fs.existsSync(f)), []);
+  await b.closeTab(odd.tabId);
+
   await b.renameTab(tab.tabId, "renamed\u0007 tab");
   assert.equal(b.findTab(tab.tabId)?.title, "renamed  tab", "control characters become spaces");
   await b.colorGroup(g.groupId, "#2cb67d");

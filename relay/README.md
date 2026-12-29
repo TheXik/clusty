@@ -78,7 +78,7 @@ Then point a custom domain (for example `relay.<your domain>`) at `clusty-relay`
 | push | `APNS_TEAM_ID` | var | `Y2JC2VK9VP` |
 | push | `APNS_BUNDLE_ID` | var | APNs topic, today `com.lukashellesch.pajama` |
 | push | `FCM_SERVICE_ACCOUNT` | secret | optional, Android only |
-| relay | `FRAMES_PER_SEC`, `FRAMES_BURST`, `BYTES_PER_DAY`, `IDLE_DAYS`, `PUSH_PER_MIN`, `PUSH_PER_DAY` | vars | quotas, defaults in `src/relay/env.ts` |
+| relay | `FRAMES_PER_SEC`, `FRAMES_BURST`, `BYTES_PER_DAY`, `IDLE_DAYS`, `PUSH_PER_MIN`, `PUSH_PER_DAY`, `NET_CONNECTS_PER_DAY`, `NET_FRAMES_PER_DAY`, `NET_ROWS_PER_DAY` | vars | quotas, defaults in `src/relay/env.ts` |
 
 The relay holds no secret at all.
 
@@ -101,13 +101,13 @@ How this design maps onto that:
 
 - Every WebSocket connect is one request. Incoming WebSocket messages count 20 to 1 (100 messages = 5 requests). Outgoing messages are free.
 - A phone watching one terminal at 20 frames per second makes the bridge send 72,000 messages per hour, about 3,600 billed requests per hour. A full day of that is about 86,000 requests, close to the whole Free daily allowance for one user. On Paid a month of it is about 2.6 million requests, about $0.39 at $0.15 per million before the included million. Confidence: MODERATE (depends on real frame rates, the bridge throttles to 20 fps only while the screen changes).
-- Hibernation: idle sockets do not bill duration. The relay never uses `setTimeout`, so it does not keep itself awake. Whether a constant 20 fps stream lets the object count as idle between frames is not clear from the docs. Worst case one room awake all day is about 128 MB x 86,400 s = 11,000 GB-s per day, roughly 330,000 GB-s per month, which is about the whole Paid allowance for one heavy user. Confidence: LOW, measure after deploy.
-- Storage writes are small: the room row, verifiers, tokens, one row per push, `last_active` at most hourly, and the byte counter every 1 MiB.
+- Hibernation: idle sockets do not bill duration. The relay never uses `setTimeout`, so it does not keep itself awake. An object that is idle and could hibernate is not billed for duration even before it does (Workers pricing page, read on 29 December 2026), so a stream of frames costs only the time each one takes.
+- Storage writes are small: the room row, verifiers, tokens, one push counter, `last_active` at most hourly, and the byte counter every 1 MiB.
 - The relay worker itself is one Workers request per connect (Workers pricing applies on top, not checked here).
 - The 1 GiB per day byte quota is about 15 hours of full-repaint frames at 20 KB and 1 fps, or less than an hour at 20 fps. Sending diffs instead of full repaints is the biggest lever on cost and quota.
 
 ## Open risks
 
 - APNs needs HTTP/2. Whether Workers outbound `fetch` to `api.push.apple.com` works was not verified (a Workers-specific APNs package exists on npm, which suggests it can, but its docs do not say how). Test one real push before relying on it. Fallback: run the same push code (it only needs `fetch` and WebCrypto) on another host.
-- Anyone can create rooms by claiming random room ids. Rooms without a phone die at their pairing expiry, but a per-IP rate limit on claims is not built.
+- Anyone can create rooms by claiming random room ids. Rooms without a phone die at their pairing expiry, and every client network has a daily budget of connects, messages and rows written. Many networks together can still use up the Free plan, which stops the relay until midnight UTC. A refused connect still costs a Workers request, so keep the zone's rate limiting rule (15 per 10 s and address, checked on 29 December 2026: it does count WebSocket upgrades). The full answer is the Paid plan with a spending limit.
 - v1 HTTPS features (upload, screenshots, port previews) have no relay path yet.

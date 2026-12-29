@@ -4,10 +4,15 @@
 # Mac only: the private key and its passphrase never leave it (docs/RELEASING.md, "Signing").
 #
 #   scripts/sign-release.sh <tag> [--repo TheXik/clusty] [--dist <dir>] [--check-assets] [--yes]
-#                                 [--allow-published]
-#       Downloads SHA256SUMS from the (draft) release, checks it, signs it, verifies the signature
-#       with the key that site/install.sh embeds, and uploads SHA256SUMS.sig. Never replaces an asset.
-#       --dist <dir>       compare every listed file found in <dir> (default <repo>/dist)
+#                                 [--allow-published] [--commit <ref>] [--prove-only]
+#       Downloads SHA256SUMS from the (draft) release, builds the same version again on this Mac from
+#       your own reviewed commit, and refuses to sign unless every listed file is proven: the tarballs and
+#       .debs hold exactly what that commit builds (scripts/compare-release.py), a DMG is the one in dist/,
+#       the APK is the newest one in ~/.clusty-release. Then signs it, verifies the signature with the key that
+#       site/install.sh embeds, and uploads SHA256SUMS.sig. Never replaces an asset. Needs bun and nfpm.
+#       --commit <ref>     the reviewed commit in this repo (default HEAD), committed files only
+#       --prove-only       stop after the proof, sign and upload nothing
+#       --dist <dir>       where the locally built DMGs are (default <repo>/dist)
 #       --check-assets     also compare every listed asset with GitHub's stored sha256 digest (no download)
 #       --yes              do not ask before signing
 #       --allow-published  sign a release that is already published (an older, unsigned one)
@@ -119,19 +124,67 @@ sign_file() {
 
 sum_of() { shasum -a 256 "$1" | cut -d' ' -f1; }
 
+# prove_release <tag> <repo> <dist> <commit>: every file in $tmp/rel/SHA256SUMS comes from the reviewed
+# commit or from this Mac. GitHub's own tag, build and digests are never trusted for this.
+prove_release() {
+  local tag="$1" repo="$2" dist="$3" ref="$4" version="${1#v}"
+  local commit bun_want src="$tmp/src" name want apk run
+  need bun
+  need nfpm "brew install nfpm"
+  need python3
+  need npm
+  commit="$(git -C "$ROOT" rev-parse --verify --quiet "$ref^{commit}")" || die "no commit $ref in $ROOT"
+  say "Building $version again from $(git -C "$ROOT" log -1 --format='%h "%s"' "$commit"), about a minute ..."
+  mkdir -p "$src"
+  git -C "$ROOT" archive "$commit" | tar -xf - -C "$src"
+  # Another Bun makes another binary, so it has to be the one the release workflow uses.
+  bun_want="$(sed -n 's/^  BUN_VERSION: "\(.*\)"$/\1/p' "$src/.github/workflows/release.yml")"
+  [ "$(bun --version)" = "$bun_want" ] || die "release.yml builds with bun $bun_want, this Mac has $(bun --version)"
+  (
+    cd "$src"
+    sh scripts/ci-install.sh
+    npm run fetch-proto --prefix bridge
+    (cd bridge && bun scripts/build-binary.mjs --version "$version")
+    sh packaging/package.sh --version "$version"
+  ) > "$tmp/build.log" 2>&1 || { tail -20 "$tmp/build.log" >&2; die "the build from $commit failed"; }
+
+  # The packages come from the workflow run, so the public download count stays real. Where they come from
+  # does not matter: compare-release.py takes only files that match SHA256SUMS.
+  run="$(gh run list --repo "$repo" --workflow release.yml --branch "$tag" --status success --limit 1 --json databaseId --jq '.[].databaseId' || true)"
+  [ -z "$run" ] || gh run download "$run" --repo "$repo" --name packages --dir "$tmp/packages" >/dev/null 2>&1 || true
+  while read -r want name; do
+    case "$name" in
+      *.tar.gz | *.deb)
+        if [ -f "$tmp/packages/$name" ] && [ "$(sum_of "$tmp/packages/$name")" = "$want" ]; then
+          mv "$tmp/packages/$name" "$tmp/rel/$name"
+        else
+          gh release download "$tag" --repo "$repo" --pattern "$name" --dir "$tmp/rel" >/dev/null || die "could not download $name"
+        fi
+        ;;
+      # Only the newest app: an older one is genuine too, but going back to it is not an update.
+      clusty-android.apk)
+        apk="$(find "$KEY_DIR" -maxdepth 1 -name 'clusty-android-*.apk' | sort -V | tail -1)"
+        if [ -n "$apk" ]; then say "The APK has to be $(basename "$apk")."; cp "$apk" "$src/dist/$name"; fi
+        ;;
+      "Clusty-$version-macos-"*.dmg) if [ -f "$dist/$name" ]; then cp "$dist/$name" "$src/dist/$name"; fi ;;
+    esac
+  done < "$tmp/rel/SHA256SUMS"
+  python3 -I "$ROOT/scripts/compare-release.py" "$tmp/rel" "$src/dist" || die "$tag is not what $commit builds, nothing signed"
+}
+
 sign_release() {
-  local tag="$1" repo="$2" dist="$3" check_assets="$4" yes="$5" allow_published="$6"
+  local tag="$1" repo="$2" dist="$3" check_assets="$4" yes="$5" allow_published="$6" commit="$7" prove_only="$8"
   need gh "GitHub CLI"
   need shasum
   local is_draft
   is_draft="$(gh release view "$tag" --repo "$repo" --json isDraft --jq '.isDraft')" || die "no release $tag in $repo"
-  if [ "$is_draft" != true ] && [ "$allow_published" != 1 ]; then
+  if [ "$is_draft" != true ] && [ "$allow_published" != 1 ] && [ "$prove_only" != 1 ]; then
     die "$tag is already published. Sign the draft before publishing it, or pass --allow-published for an older release."
   fi
   local names
   names="$(gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name')" || die "could not list the assets of $tag"
   grep -qx 'SHA256SUMS' <<< "$names" || die "$tag has no SHA256SUMS asset yet"
-  if grep -qx 'SHA256SUMS.sig' <<< "$names"; then
+  if grep -qx 'SHA256SUMS.sig' <<< "$names" && [ "$prove_only" != 1 ]; then
     die "$tag already has SHA256SUMS.sig. Assets are never replaced: delete it on GitHub first if it is really wrong."
   fi
 
@@ -139,21 +192,18 @@ sign_release() {
   gh release download "$tag" --repo "$repo" --pattern SHA256SUMS --dir "$tmp/rel" >/dev/null || die "could not download SHA256SUMS"
   local sums="$tmp/rel/SHA256SUMS"
   [ -s "$sums" ] || die "SHA256SUMS is empty"
+  # Every loop below reads whole lines: a last line without an end would be signed but never looked at.
+  [ "$(tail -c 1 "$sums" | wc -l | tr -d ' ')" = 1 ] || die "the last line of SHA256SUMS has no end"
   # Every line: a sha256, two spaces, a plain file name that is an asset of this release.
-  local bad listed=0 local_ok=0 line want name
+  local bad listed=0 line want name digest
   bad="$(grep -Evx '[0-9a-f]{64}  [0-9A-Za-z._+-]+' "$sums" || true)"
   [ -z "$bad" ] || die "SHA256SUMS has malformed lines: $bad"
   while IFS= read -r line; do
-    want="${line%% *}"
     name="${line##* }"
     listed=$((listed + 1))
     grep -qxF "$name" <<< "$names" || die "SHA256SUMS lists $name, which is not an asset of $tag"
-    if [ -f "$dist/$name" ]; then
-      [ "$(sum_of "$dist/$name")" = "$want" ] || die "$name in $dist does not match SHA256SUMS"
-      local_ok=$((local_ok + 1))
-    fi
   done < "$sums"
-  say "SHA256SUMS lists $listed files. $local_ok of them matched local files in $dist."
+  say "SHA256SUMS lists $listed files."
   local uncovered
   awk '{print $2}' "$sums" > "$tmp/listed"
   uncovered="$(printf '%s\n' "$names" | grep -vxE 'SHA256SUMS(\.sig)?' | grep -vxF -f "$tmp/listed" | tr '\n' ' ' || true)"
@@ -181,6 +231,9 @@ sign_release() {
     say "Every uploaded asset matches SHA256SUMS."
   fi
 
+  prove_release "$tag" "$repo" "$dist" "$commit"
+  if [ "$prove_only" = 1 ]; then return; fi
+
   say ""
   cat "$sums"
   say ""
@@ -206,7 +259,7 @@ main() {
       ;;
     -*) die "unknown option $1" ;;
   esac
-  local tag="$1" repo="TheXik/clusty" dist="$ROOT/dist" check_assets=0 yes=0 allow_published=0
+  local tag="$1" repo="TheXik/clusty" dist="$ROOT/dist" check_assets=0 yes=0 allow_published=0 commit=HEAD prove_only=0
   shift
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -215,11 +268,13 @@ main() {
       --check-assets) check_assets=1; shift ;;
       --yes) yes=1; shift ;;
       --allow-published) allow_published=1; shift ;;
+      --commit) commit="${2:?--commit needs a commit}"; shift 2 ;;
+      --prove-only) prove_only=1; shift ;;
       *) die "unknown option $1" ;;
     esac
   done
   grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.]+)?$' <<< "$tag" || die "bad tag $tag (like v1.2.3)"
-  sign_release "$tag" "$repo" "$dist" "$check_assets" "$yes" "$allow_published"
+  sign_release "$tag" "$repo" "$dist" "$check_assets" "$yes" "$allow_published" "$commit" "$prove_only"
 }
 
 main "$@"

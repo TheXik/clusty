@@ -60,7 +60,7 @@ debs 38 MB, the arm64 DMG 31 MB.
 | `NOTARY_KEY_P8` | secret | base64 of an App Store Connect API key (.p8), role Developer | notarization |
 | `NOTARY_KEY_ID` | secret | that key's id | notarization |
 | `NOTARY_ISSUER` | secret | the issuer id from App Store Connect, Users and Access, Integrations | notarization |
-| `CLUSTY_DEB_MAINTAINER` | variable | `Name <email>` for the .deb (default is a `.invalid` placeholder) | .deb metadata |
+| `CLUSTY_DEB_MAINTAINER` | variable | `Name <email>` for the .deb (default is a `.invalid` placeholder). The signing Mac never reads it from GitHub: `export` the same value there before signing | .deb metadata |
 
 Without the Apple secrets the release still runs: the DMGs are ad-hoc signed with the hardened runtime and
 renamed `-unsigned.dmg`, they get a checksum but no cask. Gatekeeper blocks them on other Macs.
@@ -76,7 +76,8 @@ Locally, `xcrun notarytool store-credentials clusty-notary` once and `NOTARY_PRO
 
 `install.sh` installs only when the release's `SHA256SUMS` carries a valid signature from the Clusty release key,
 then checks the build's SHA-256 against it. A GitHub account or token takeover can replace binaries and
-`SHA256SUMS`, but cannot sign, because the private key never touches GitHub.
+`SHA256SUMS`, but cannot sign, because the private key never touches GitHub. `sign-release.sh` signs only what your
+own reviewed commit builds, so a takeover cannot get a swapped file or changed code signed either.
 
 | What | Where |
 |---|---|
@@ -92,9 +93,20 @@ Public key:
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIKu3W9QZAkHx5A3JFpOMyrlbgTrHJqr6N5ckVFMwC/6 clusty-release
 ```
 
-`scripts/sign-release.sh <tag>` downloads `SHA256SUMS` from the draft release, checks every line names an asset of
-that release, compares every listed file it finds in `dist/` (and with `--check-assets` every uploaded asset), shows
-the file, signs it (the passphrase goes from the Keychain to `ssh-keygen` through an askpass helper), verifies the
+`scripts/sign-release.sh <tag>` downloads `SHA256SUMS` from the draft release and checks every line names an asset of
+that release. Then it builds the version again on this Mac from the commit you reviewed (`--commit`, default `HEAD`,
+committed files only) and refuses to sign unless every listed file is proven (`scripts/compare-release.py`):
+
+- tarballs and .debs: the same names, modes, install scripts and bytes as the local build. Odd archives (a name twice,
+  links, extension records, bytes after the end) are refused, because tar and dpkg may read them differently. The programs come
+  out byte-identical on GitHub's runner and on a Mac (checked with 0.1.8), as long as the Bun version is the one in
+  `release.yml`, which the script checks
+- DMGs: the same file as in `dist/`, where you built and notarized them. The `-unsigned.dmg` files from CI are never
+  proven, so take them out of the draft and out of `SHA256SUMS`
+- the APK: the same file as the newest `clusty-android-<version>.apk` in `~/.clusty-release/`
+
+`--prove-only` does just that and signs nothing. With `--check-assets` every uploaded asset must match too. After that
+it shows the file, signs it (the passphrase goes from the Keychain to `ssh-keygen` through an askpass helper), verifies the
 signature with the key embedded in `install.sh`, and uploads `SHA256SUMS.sig`. It refuses a published release
 (unless `--allow-published`) and never replaces an existing `SHA256SUMS.sig`.
 
@@ -110,7 +122,8 @@ Back up the key file and the Keychain item together. Losing them means a new key
 `clusty-release.pub`, and releases signed by the old key stop installing with the new script. A leaked key: make a
 new one (`scripts/sign-release.sh --init-key` after moving the old file away and deleting the Keychain item), ship the
 new `install.sh`, and re-sign the current release. `scripts/test-install.sh` (CI job `install-script`) checks that
-`install.sh` embeds `site/clusty-release.pub` and refuses tampered, unsigned or foreign-signed releases.
+`install.sh` embeds `site/clusty-release.pub` and refuses tampered, unsigned or foreign-signed releases, a version
+other than the one asked for, and an older version than the installed one.
 
 Note: `ssh-keygen` must be installed where `install.sh` runs. Minimal Linux images without `openssh-client` get a
 clear error telling them to install it.
@@ -129,6 +142,9 @@ gh api repos/TheXik/clusty/immutable-releases   # {"enabled":true,...}
 Or in the repo settings on GitHub (the releases section). `release.yml` uploads
 without `--clobber` as well, so a rerun never replaces an asset: delete the draft release and rerun instead.
 
+The ruleset "release tags" on TheXik/clusty blocks moving and deleting `v*` tags, for admins too. A tag with a mistake
+is not reused: raise the version and tag again.
+
 ## Dependency install scripts
 
 The release build and the compiled-binary CI gate install with `scripts/ci-install.sh`: `npm ci --ignore-scripts`
@@ -146,8 +162,8 @@ stub replaces it). Bumping node-pty means updating the pin in `scripts/ci-instal
    linux-x64, linux-arm64 and darwin-arm64 binaries), mac (sign and notarize the macOS CLI binaries, build both
    DMGs, notarize and staple them), publish (tarballs, debs, SHA256SUMS, Homebrew files, upload to a draft
    GitHub Release, never replacing an existing asset).
-4. Sign the draft on the founder's Mac: `scripts/sign-release.sh v0.2.0 --check-assets` (downloads the assets once to
-   compare them, drop the flag to skip that). It uploads `SHA256SUMS.sig`. Without it `install.sh` refuses the release.
+4. Sign the draft on the founder's Mac, in a checkout of the commit you reviewed: `scripts/sign-release.sh v0.2.0
+   --check-assets`. It rebuilds, compares and uploads `SHA256SUMS.sig`. Without it `install.sh` refuses the release.
 5. Open the draft release, check the assets (`SHA256SUMS.sig` must be there) and the notes, publish it.
    `install.sh` follows `latest` from now on.
 6. Homebrew: download the `homebrew` artifact of the run and copy `Formula/clusty.rb` and `Casks/clusty.rb` into
@@ -238,5 +254,9 @@ mkdir -p build && cp app/build/outputs/apk/release/app-release.apk build/clusty-
 shasum -a 256 build/clusty-android.apk
 ```
 
-Upload `clusty-android.apk` to the release and put its SHA-256 in the release notes. Release builds run R8
+Keep a copy as `~/.clusty-release/clusty-android-<version>.apk` (`sign-release.sh` compares with it), upload
+`clusty-android.apk` to the release and add its line to `SHA256SUMS` before signing. After publishing, change the
+version in the APK links and the SHA-256 on the site: `site/install/index.html`, `site/docs/index.html` and
+`site/agent-setup.md`. The links name a version on purpose: a release published by somebody else would become
+`latest`. The SHA-256 of the signing certificate is on the install page and stays the same. Release builds run R8
 (minify and resource shrinking) with the keep rules in `android/app/proguard-rules.pro`.
